@@ -111,9 +111,11 @@ export function TimeTrackerCards({
     }
   };
 
+  const hasLogs = Boolean(logs && logs.length > 0);
+
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex w-full max-w-full overflow-x-hidden flex-col gap-4 font-sans sm:gap-6">
+      <div className="flex w-full max-w-full flex-1 overflow-x-hidden flex-col gap-4 font-sans sm:gap-6 lg:short:gap-3">
         <Card
           className={`text-center shadow-lg flex-none transition-all duration-300 hover:shadow-xl ${
             isWorkDayOver
@@ -121,15 +123,15 @@ export function TimeTrackerCards({
               : "border-primary/20 shadow-primary/5"
           }`}
         >
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-2 lg:short:pb-1 lg:short:pt-3">
             <CardTitle className="font-headline text-sm text-muted-foreground uppercase tracking-widest font-semibold">
               {isWorkDayOver ? "Overtime Session" : "Time Remaining"}
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4 pb-4 pt-2">
+          <CardContent className="space-y-4 pb-4 pt-2 lg:short:space-y-2 lg:short:pb-3 lg:short:pt-0">
             <div className="flex flex-col items-center justify-center space-y-2">
               <div
-                className={`w-full min-w-0 break-words font-mono text-[clamp(2.35rem,12vw,3.75rem)] font-extrabold leading-none tracking-tighter tabular-nums ${
+                className={`w-full min-w-0 break-words font-mono text-[clamp(2.35rem,12vw,3.75rem)] font-extrabold leading-none tracking-tighter tabular-nums lg:short:text-5xl ${
                   isWorkDayOver ? "text-orange-600 drop-shadow-sm" : "text-primary drop-shadow-sm"
                 }`}
               >
@@ -154,7 +156,7 @@ export function TimeTrackerCards({
               )}
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 lg:short:space-y-1.5">
               <div className="flex justify-between text-xs font-medium text-muted-foreground px-1">
                 <span>Progress</span>
                 <span>{Math.round(progress)}%</span>
@@ -200,9 +202,15 @@ export function TimeTrackerCards({
           </CardContent>
         </Card>
 
-        <div className="grid flex-none grid-cols-1 gap-4 md:grid-cols-2 sm:gap-6">
-          <Card className="shadow-lg flex flex-col hover:shadow-xl transition-all duration-300 border-green-500/20 bg-gradient-to-br from-card to-green-500/5">
-            <CardHeader className="pb-2">
+        {/* From md up the logs fill the leftover height and scroll inside their own card, so they never
+            make the page itself taller than the window. */}
+        <div
+          className={`grid flex-1 grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 md:grid-rows-[auto_1fr] lg:max-h-96 lg:grid-rows-[1fr] lg:short:gap-3 ${
+            hasLogs ? "lg:grid-cols-3" : ""
+          }`}
+        >
+          <Card className="relative shadow-lg flex flex-col hover:shadow-xl transition-all duration-300 border-green-500/20 bg-gradient-to-br from-card to-green-500/5">
+            <CardHeader className="pb-2 lg:short:px-4 lg:short:pb-1 lg:short:pt-3">
               <CardTitle className="font-headline text-lg flex items-center justify-between">
                 <span className="flex items-center gap-2">
                   <span className="flex h-2 w-2 rounded-full bg-green-500 animate-pulse" />
@@ -218,10 +226,10 @@ export function TimeTrackerCards({
                 </Button>
               </CardTitle>
             </CardHeader>
-            <CardContent className="flex flex-col flex-grow justify-center items-center py-4 relative">
+            <CardContent className="flex flex-col flex-grow justify-center items-center py-4 relative lg:short:static lg:short:py-3">
               {/* View Mode Content - Always rendered to maintain size */}
               <div
-                className={`flex flex-col items-center space-y-6 w-full transition-opacity duration-200 ${isEditingDuration ? "opacity-0 pointer-events-none" : "opacity-100"}`}
+                className={`flex flex-col items-center space-y-6 w-full lg:short:space-y-4 transition-opacity duration-200 ${isEditingDuration ? "opacity-0 pointer-events-none" : "opacity-100"}`}
               >
                 <div
                   className="text-center group relative cursor-pointer"
@@ -283,8 +291,8 @@ export function TimeTrackerCards({
 
               {/* Edit Mode Overlay */}
               {isEditingDuration && (
-                <div className="absolute inset-0 z-10 flex items-center justify-center p-4 bg-card/95 backdrop-blur-sm rounded-lg animate-in fade-in zoom-in-95">
-                  <div className="w-full bg-muted/30 p-4 rounded-lg border border-muted space-y-3">
+                <div className="absolute inset-0 z-10 flex items-center justify-center p-4 bg-card/95 backdrop-blur-sm rounded-lg animate-in fade-in zoom-in-95 lg:short:p-1.5">
+                  <div className="w-full bg-muted/30 p-4 rounded-lg border border-muted space-y-3 lg:short:space-y-2 lg:short:p-2.5">
                     <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       Set Full Workday
                     </Label>
@@ -333,11 +341,11 @@ export function TimeTrackerCards({
           </Card>
 
           <Card
-            className={`shadow-lg flex flex-col hover:shadow-xl transition-all duration-300 ${
+            className={`relative shadow-lg flex flex-col hover:shadow-xl transition-all duration-300 ${
               isOnBreak ? "border-amber-500 bg-amber-500/5" : "border-amber-500/20"
             }`}
           >
-            <CardHeader className="pb-2">
+            <CardHeader className="pb-2 lg:short:px-4 lg:short:pb-1 lg:short:pt-3">
               <CardTitle className="font-headline text-lg flex items-center justify-between">
                 <span className="flex items-center gap-2">
                   <Icons.Coffee
@@ -350,7 +358,7 @@ export function TimeTrackerCards({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-10 w-10 text-muted-foreground hover:text-foreground [&_svg]:size-5"
+                      className="h-10 w-10 text-muted-foreground hover:text-foreground lg:short:h-6 lg:short:w-6 [&_svg]:size-5"
                       onClick={() => setIsAddingBreak(!isAddingBreak)}
                     >
                       <Icons.Pencil />
@@ -362,13 +370,13 @@ export function TimeTrackerCards({
                 </Tooltip>
               </CardTitle>
             </CardHeader>
-            <CardContent className="flex flex-col flex-grow justify-center items-center py-6 relative">
+            <CardContent className="flex flex-col flex-grow justify-center items-center py-6 relative lg:short:static lg:short:py-3">
               {/* Main Content - Always Rendered */}
               <div
                 className={`flex flex-col items-center w-full transition-opacity duration-300 ${isAddingBreak ? "opacity-0 pointer-events-none" : "opacity-100"}`}
               >
                 <div
-                  className={`mb-4 w-full min-w-0 break-words font-mono text-[clamp(2.35rem,12vw,3.75rem)] font-bold leading-none tracking-tighter tabular-nums ${
+                  className={`mb-4 w-full min-w-0 break-words text-center font-mono text-[clamp(2.35rem,12vw,3.75rem)] font-bold leading-none tracking-tighter tabular-nums lg:max-xl:text-5xl lg:short:mb-3 lg:short:text-5xl ${
                     isOnBreak ? "text-amber-600 animate-pulse" : "text-foreground"
                   }`}
                 >
@@ -386,7 +394,7 @@ export function TimeTrackerCards({
 
               {/* Manual Break Overlay - Absolute */}
               {isAddingBreak && (
-                <div className="absolute inset-0 z-10 flex items-center justify-center p-4 bg-card/95 backdrop-blur-sm transition-all animate-in fade-in duration-200 rounded-lg">
+                <div className="absolute inset-0 z-10 flex items-center justify-center p-4 bg-card/95 backdrop-blur-sm transition-all animate-in fade-in duration-200 rounded-lg lg:short:p-2.5">
                   <div className="w-full space-y-3">
                     <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block text-center">
                       Manage Break Time
@@ -437,59 +445,63 @@ export function TimeTrackerCards({
               )}
             </CardContent>
           </Card>
-        </div>
 
-        {logs && logs.length > 0 && (
-          <Card className="shadow-md w-full flex flex-col border-muted bg-muted/20 overflow-hidden">
-            <CardHeader className="flex-none py-3 px-4 border-b bg-card rounded-t-lg">
-              <CardTitle className="font-headline text-sm font-medium flex items-center gap-2 text-muted-foreground">
-                <Icons.ListTodo className="h-4 w-4" />
-                Session Logs
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0 overflow-hidden bg-card/50">
-              <ScrollArea className="h-72 w-full p-3 sm:p-4 lg:h-80">
-                <div className="space-y-3 min-w-0 w-full">
-                  {logs
-                    .slice()
-                    .reverse()
-                    .map((log, index) => (
-                      <div
-                        key={index}
-                        className="flex flex-col gap-1 text-sm group hover:bg-muted/50 p-2 rounded-md transition-colors"
-                      >
-                        <div className="flex min-w-0 items-center gap-3 w-full">
+          {hasLogs && (
+            <div className="relative md:col-span-2 md:min-h-40 lg:col-span-1">
+              <Card className="shadow-md w-full flex flex-col border-muted bg-muted/20 overflow-hidden md:absolute md:inset-0">
+                <CardHeader className="flex-none py-3 px-4 border-b bg-card rounded-t-lg">
+                  <CardTitle className="font-headline text-sm font-medium flex items-center gap-2 text-muted-foreground">
+                    <Icons.ListTodo className="h-4 w-4" />
+                    Session Logs
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-0 overflow-hidden bg-card/50 md:min-h-0 md:flex-1">
+                  <ScrollArea className="h-72 w-full p-3 sm:p-4 md:h-full">
+                    <div className="space-y-3 min-w-0 w-full">
+                      {logs
+                        .slice()
+                        .reverse()
+                        .map((log, index) => (
                           <div
-                            className={`flex-shrink-0 p-1.5 rounded-full ${
-                              log.type === "punch-in"
-                                ? "bg-green-100 dark:bg-green-900/30 text-green-600"
-                                : log.type === "break-start"
-                                  ? "bg-amber-100 dark:bg-amber-900/30 text-amber-600"
-                                  : log.type === "break-end"
-                                    ? "bg-blue-100 dark:bg-blue-900/30 text-blue-600"
-                                    : "bg-gray-100 text-gray-600"
-                            }`}
+                            key={index}
+                            className="flex flex-col gap-1 text-sm group hover:bg-muted/50 p-2 rounded-md transition-colors"
                           >
-                            {log.type === "punch-in" && (
-                              <Icons.Play className="h-3 w-3 fill-current" />
-                            )}
-                            {log.type === "break-start" && <Icons.Coffee className="h-3 w-3" />}
-                            {log.type === "break-end" && <Icons.CheckCircle className="h-3 w-3" />}
+                            <div className="flex min-w-0 items-center gap-3 w-full">
+                              <div
+                                className={`flex-shrink-0 p-1.5 rounded-full ${
+                                  log.type === "punch-in"
+                                    ? "bg-green-100 dark:bg-green-900/30 text-green-600"
+                                    : log.type === "break-start"
+                                      ? "bg-amber-100 dark:bg-amber-900/30 text-amber-600"
+                                      : log.type === "break-end"
+                                        ? "bg-blue-100 dark:bg-blue-900/30 text-blue-600"
+                                        : "bg-gray-100 text-gray-600"
+                                }`}
+                              >
+                                {log.type === "punch-in" && (
+                                  <Icons.Play className="h-3 w-3 fill-current" />
+                                )}
+                                {log.type === "break-start" && <Icons.Coffee className="h-3 w-3" />}
+                                {log.type === "break-end" && (
+                                  <Icons.CheckCircle className="h-3 w-3" />
+                                )}
+                              </div>
+                              <span className="break-all font-medium text-foreground min-w-0">
+                                {log.message}
+                              </span>
+                            </div>
+                            <span className="font-mono text-xs text-muted-foreground/70">
+                              {format(new Date(log.timestamp), "hh:mm:ss a")}
+                            </span>
                           </div>
-                          <span className="break-all font-medium text-foreground min-w-0">
-                            {log.message}
-                          </span>
-                        </div>
-                        <span className="font-mono text-xs text-muted-foreground/70">
-                          {format(new Date(log.timestamp), "hh:mm:ss a")}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-              </ScrollArea>
-            </CardContent>
-          </Card>
-        )}
+                        ))}
+                    </div>
+                  </ScrollArea>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+        </div>
       </div>
     </TooltipProvider>
   );
