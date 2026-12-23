@@ -12,18 +12,40 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { AboutSheet } from "@/components/features/about-sheet";
-import { MewurkLogs } from "@/components/features/mewurk-logs";
-import { ThanksDialog } from "@/components/features/thanks-dialog";
+import { MewurkFarewellDialog } from "@/components/features/mewurk-farewell-dialog";
+// import { MewurkLogs } from "@/components/features/mewurk-logs";
 import { TimeTrackerCards } from "@/components/features/time-tracker-cards";
 import { WelcomeDialog } from "@/components/features/welcome-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+// import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useToast } from "@/hooks/use-toast";
 const APP_SETTINGS_KEY = "timewiseSettings";
 const APP_SESSION_KEY = "timewiseSession";
+const MEWURK_FAREWELL_KEY = "timewise_seen_mewurk_farewell";
+
+const DEFAULT_FULL_DAY = { hours: 8, minutes: 15 };
+const DEFAULT_HALF_DAY = { hours: 4, minutes: 15 };
+// Bump when the defaults above change, so browsers holding the old default get updated once.
+const SETTINGS_VERSION = 2;
+
+// The standard half day is 4h 15m, not half of 8h 15m. Custom full days are simply halved.
+const getHalfDay = (fullHours: number, fullMinutes: number) => {
+  if (fullHours === DEFAULT_FULL_DAY.hours && fullMinutes === DEFAULT_FULL_DAY.minutes) {
+    return DEFAULT_HALF_DAY;
+  }
+  const totalMinutes = Math.round((fullHours * 60 + fullMinutes) / 2);
+  return { hours: Math.floor(totalMinutes / 60), minutes: totalMinutes % 60 };
+};
 
 import { LogEntry } from "@/hooks/use-time-tracking";
+
+interface AppSettings {
+  fullDayHours: string;
+  fullDayMinutes: string;
+  apiKey: string;
+  version?: number; // Missing in settings saved before the 8h 15m default
+}
 
 interface SessionState {
   sessionDate: string;
@@ -39,10 +61,11 @@ export default function Home() {
   const { toast } = useToast();
   const [isClient, setIsClient] = useState(false);
 
-  const [settings, setSettings] = useLocalStorage(APP_SETTINGS_KEY, {
-    fullDayHours: "8",
-    fullDayMinutes: "0",
+  const [settings, setSettings] = useLocalStorage<AppSettings>(APP_SETTINGS_KEY, {
+    fullDayHours: String(DEFAULT_FULL_DAY.hours),
+    fullDayMinutes: String(DEFAULT_FULL_DAY.minutes),
     apiKey: "",
+    version: SETTINGS_VERSION,
   });
 
   const [sessionState, setSessionState] = useLocalStorage<SessionState>(APP_SESSION_KEY, {
@@ -56,37 +79,51 @@ export default function Home() {
   });
 
   const [activeDuration, setActiveDuration] = useState({
-    hours: 8,
-    minutes: 0,
+    ...DEFAULT_FULL_DAY,
     mode: "full" as "full" | "half",
   });
 
   const [isWelcomeDialogOpen, setIsWelcomeDialogOpen] = useState(false);
-  const [isThanksDialogOpen, setIsThanksDialogOpen] = useState(false);
+  const [isMewurkFarewellOpen, setIsMewurkFarewellOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
 
-  const mewurkLogsTab = useMemo(
-    () => (
-      <MewurkLogs
-        targetHours={Number(settings.fullDayHours) || 8}
-        targetMinutes={Number(settings.fullDayMinutes) || 0}
-        onSettingsChange={(hours, minutes) => {
-          setSettings((prev) => ({
-            ...prev,
-            fullDayHours: hours,
-            fullDayMinutes: minutes,
-          }));
-          toast({ title: "Updated", description: "Work duration settings updated." });
-        }}
-      />
-    ),
-    [settings.fullDayHours, settings.fullDayMinutes, setSettings, toast]
-  );
+  // Mewurk integration disabled: the company no longer uses Mewurk.
+  // const mewurkLogsTab = useMemo(
+  //   () => (
+  //     <MewurkLogs
+  //       targetHours={Number(settings.fullDayHours) || 8}
+  //       targetMinutes={Number(settings.fullDayMinutes) || 0}
+  //       onSettingsChange={(hours, minutes) => {
+  //         setSettings((prev) => ({
+  //           ...prev,
+  //           fullDayHours: hours,
+  //           fullDayMinutes: minutes,
+  //         }));
+  //         toast({ title: "Updated", description: "Work duration settings updated." });
+  //       }}
+  //     />
+  //   ),
+  //   [settings.fullDayHours, settings.fullDayMinutes, setSettings, toast]
+  // );
 
   useEffect(() => {
     setIsClient(true);
 
     const todayStr = format(new Date(), "yyyy-MM-dd");
+
+    // Migration: the old 8h 0m default was saved on every visit, so move it to the new default once
+    if (settings.version !== SETTINGS_VERSION) {
+      const hasOldDefault =
+        Number(settings.fullDayHours) === 8 && Number(settings.fullDayMinutes) === 0;
+      setSettings((prev) => ({
+        ...prev,
+        ...(hasOldDefault && {
+          fullDayHours: String(DEFAULT_FULL_DAY.hours),
+          fullDayMinutes: String(DEFAULT_FULL_DAY.minutes),
+        }),
+        version: SETTINGS_VERSION,
+      }));
+    }
 
     // Migration: ensure logs exists
     const newState = { ...sessionState };
@@ -113,13 +150,18 @@ export default function Home() {
       }
     }
 
-    // Check for one-time thanks dialog
-    const hasSeenThanks = localStorage.getItem("timewise_seen_thanks_fix");
-    if (!hasSeenThanks) {
-      setIsThanksDialogOpen(true);
-      localStorage.setItem("timewise_seen_thanks_fix", "true");
+    // One-time notice that the Mewurk integration is gone
+    if (!localStorage.getItem(MEWURK_FAREWELL_KEY)) {
+      setIsMewurkFarewellOpen(true);
     }
   }, []); // Run once on mount
+
+  const handleMewurkFarewellChange = (open: boolean) => {
+    setIsMewurkFarewellOpen(open);
+    if (!open) {
+      localStorage.setItem(MEWURK_FAREWELL_KEY, "true");
+    }
+  };
 
   useEffect(() => {
     const fullHours = parseInt(settings.fullDayHours, 10) || 0;
@@ -174,14 +216,7 @@ export default function Home() {
     if (activeDuration.mode === "full") {
       setActiveDuration({ hours, minutes, mode: "full" });
     } else {
-      const totalMinutes = (hours * 60 + minutes) / 2;
-      const halfHours = Math.floor(totalMinutes / 60);
-      const halfMinutes = totalMinutes % 60;
-      setActiveDuration({
-        hours: halfHours,
-        minutes: halfMinutes,
-        mode: "half",
-      });
+      setActiveDuration({ ...getHalfDay(hours, minutes), mode: "half" });
     }
 
     toast({
@@ -307,9 +342,7 @@ export default function Home() {
       });
     } else {
       // half
-      const totalMinutes = (fullHours * 60 + fullMinutes) / 2;
-      const halfHours = Math.floor(totalMinutes / 60);
-      const halfMinutes = totalMinutes % 60;
+      const { hours: halfHours, minutes: halfMinutes } = getHalfDay(fullHours, fullMinutes);
       setActiveDuration({
         hours: halfHours,
         minutes: halfMinutes,
@@ -440,11 +473,11 @@ export default function Home() {
   }
 
   return (
-    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden overflow-y-auto bg-gradient-to-br from-background via-secondary/20 to-background px-2 py-3 sm:p-6">
+    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden overflow-y-auto bg-gradient-to-br from-background via-secondary/20 to-background px-2 py-3 sm:p-6 lg:short:py-3">
       <WelcomeDialog open={isWelcomeDialogOpen} onOpenChange={setIsWelcomeDialogOpen} />
-      <ThanksDialog open={isThanksDialogOpen} onOpenChange={setIsThanksDialogOpen} />
+      <MewurkFarewellDialog open={isMewurkFarewellOpen} onOpenChange={handleMewurkFarewellChange} />
 
-      <header className="mb-3 flex w-full flex-none items-center justify-between gap-3 sm:mb-4 sm:mx-auto sm:max-w-7xl">
+      <header className="mb-3 flex w-full flex-none items-center justify-between gap-3 sm:mb-4 sm:mx-auto sm:max-w-7xl lg:short:mb-2">
         <h1 className="text-2xl font-bold font-headline text-primary sm:text-4xl">TimeWise</h1>
         <div className="flex items-center gap-2">
           <ThemeToggle />
@@ -453,6 +486,7 @@ export default function Home() {
       </header>
 
       <main className="flex w-full min-w-0 flex-1 flex-col gap-4 sm:mx-auto sm:max-w-7xl">
+        {/* Tab bar hidden: Mewurk is disabled, so the tracker is the only view. Uncomment to restore.
         <Tabs defaultValue="mewurk" className="flex flex-col">
           <TabsList className="mb-3 grid h-12 w-full grid-cols-2 gap-1 p-1 sm:mb-4">
             <TabsTrigger
@@ -472,47 +506,42 @@ export default function Home() {
           <TabsContent
             value="tracker"
             className="mt-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col"
-          >
-            <TimeTrackerCards
-              isWorkDayOver={isWorkDayOver}
-              isValid={isDurationValid}
-              completionTime={completionTime}
-              currentTime={currentTime}
-              overtime={overtime}
-              timeRemaining={timeRemaining}
-              progress={progress}
-              activeDurationMode={activeDuration.mode}
-              onSetWorkDuration={setWorkDuration}
-              arrivalTime={arrivalTime}
-              onStartTimeChange={handleStartTimeChange}
-              totalBreakMs={currentTotalBreakMs}
-              workDoneMs={workDoneMs}
-              isOnBreak={sessionState.isOnBreak}
-              onToggleBreak={handleToggleBreak}
-              logs={sessionState.logs || []}
-              fullDayHours={settings.fullDayHours}
-              fullDayMinutes={settings.fullDayMinutes}
-              onDurationSettingsChange={(hours, minutes) => {
-                setSettings((prev) => ({ ...prev, fullDayHours: hours, fullDayMinutes: minutes }));
-                // Logic to update active duration immediately if in Full mode
-                // This mimics the effect inside `handleSaveSettings` but for specific values
-                const h = parseInt(hours, 10) || 0;
-                const m = parseInt(minutes, 10) || 0;
-                if (activeDuration.mode === "full") {
-                  setActiveDuration((prev) => ({ ...prev, hours: h, minutes: m }));
-                } else {
-                  const totalMinutes = (h * 60 + m) / 2;
-                  setActiveDuration((prev) => ({
-                    ...prev,
-                    hours: Math.floor(totalMinutes / 60),
-                    minutes: totalMinutes % 60,
-                  }));
-                }
-                toast({ title: "Updated", description: "Work duration settings updated." });
-              }}
-              onAddManualBreak={handleAddManualBreak}
-            />
-          </TabsContent>
+          > */}
+        <TimeTrackerCards
+          isWorkDayOver={isWorkDayOver}
+          isValid={isDurationValid}
+          completionTime={completionTime}
+          currentTime={currentTime}
+          overtime={overtime}
+          timeRemaining={timeRemaining}
+          progress={progress}
+          activeDurationMode={activeDuration.mode}
+          onSetWorkDuration={setWorkDuration}
+          arrivalTime={arrivalTime}
+          onStartTimeChange={handleStartTimeChange}
+          totalBreakMs={currentTotalBreakMs}
+          workDoneMs={workDoneMs}
+          isOnBreak={sessionState.isOnBreak}
+          onToggleBreak={handleToggleBreak}
+          logs={sessionState.logs || []}
+          fullDayHours={settings.fullDayHours}
+          fullDayMinutes={settings.fullDayMinutes}
+          onDurationSettingsChange={(hours, minutes) => {
+            setSettings((prev) => ({ ...prev, fullDayHours: hours, fullDayMinutes: minutes }));
+            // Logic to update active duration immediately if in Full mode
+            // This mimics the effect inside `handleSaveSettings` but for specific values
+            const h = parseInt(hours, 10) || 0;
+            const m = parseInt(minutes, 10) || 0;
+            if (activeDuration.mode === "full") {
+              setActiveDuration((prev) => ({ ...prev, hours: h, minutes: m }));
+            } else {
+              setActiveDuration((prev) => ({ ...prev, ...getHalfDay(h, m) }));
+            }
+            toast({ title: "Updated", description: "Work duration settings updated." });
+          }}
+          onAddManualBreak={handleAddManualBreak}
+        />
+        {/* </TabsContent>
 
           <TabsContent
             value="mewurk"
@@ -520,10 +549,10 @@ export default function Home() {
           >
             {mewurkLogsTab}
           </TabsContent>
-        </Tabs>
+        </Tabs> */}
       </main>
 
-      <footer className="mx-auto w-full max-w-7xl flex-none pb-2 pt-4 text-center">
+      <footer className="mx-auto w-full max-w-7xl flex-none pb-2 pt-4 text-center lg:short:pb-0 lg:short:pt-2">
         <p className="px-2 text-xs text-muted-foreground sm:px-6 sm:text-sm">
           Built by{" "}
           <a
