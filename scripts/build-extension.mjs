@@ -1,6 +1,6 @@
 // Builds the browser extension into extension/dist, to load in your own browser, and a zip to
-// send to other people. The site addresses come from the environment or .env.local, so they stay out
-// of this public repository.
+// send to other people. The site addresses come from the environment, .env.local or .env, so they
+// stay out of this public repository.
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -8,12 +8,13 @@ import { strToU8, zipSync } from "fflate";
 
 import { buildManifest, FILES, toOrigins } from "../extension/package.mjs";
 
-if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+// The first one that has a setting counts, as in Next.js
+for (const file of [".env.local", ".env"]) if (existsSync(file)) process.loadEnvFile(file);
 
 const read = (name, fallback) => {
   const value = process.env[name] || fallback;
   if (!value) {
-    console.error(`Set ${name} in .env.local first. See "Browser extension" in README.md.`);
+    console.error(`Set ${name} in .env or .env.local first. See "Browser extension" in README.md.`);
     process.exit(1);
   }
   return toOrigins(value);

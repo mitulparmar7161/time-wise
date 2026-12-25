@@ -1,6 +1,6 @@
 // What goes into the browser extension. Used by scripts/build-extension.mjs and by the download in
 // TimeWise, so both always give people the same thing.
-export const VERSION = "1.0.0";
+export const VERSION = "1.0.1";
 
 const ICON_SIZES = [16, 32, 48, 128];
 

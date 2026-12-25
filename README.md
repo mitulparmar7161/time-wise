@@ -71,7 +71,7 @@ The extension connects attendance sync without pasting a token. It reads your ow
 
 Set `RESOURCE_MANAGEMENT_SITE_URL=https://your-resource-management-site` next to the API address. The **Sync attendance** panel then offers the extension as a zip, with the steps to install it. Websites can't install extensions themselves, and people need to download it again to update it.
 
-To build it yourself, also set `TIMEWISE_URLS=http://localhost:9002,https://your-timewise-site` in `.env.local` and run `npm run build:extension`. That makes two things:
+To build it yourself, also set `TIMEWISE_URLS=http://localhost:9002,https://your-timewise-site` in `.env` or `.env.local` and run `npm run build:extension`. That makes two things:
 
 - `extension/dist`, to load in your own browser: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the folder.
 - `extension/timewise-extension.zip`, to send to other people. It works on the live site only, and `HOW-TO-INSTALL.txt` inside it has the steps. Git ignores it because it contains the real site addresses.
