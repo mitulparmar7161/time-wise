@@ -13,16 +13,17 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AboutSheet } from "@/components/features/about-sheet";
 import { AttendanceSync } from "@/components/features/attendance-sync";
-import { MewurkFarewellDialog } from "@/components/features/mewurk-farewell-dialog";
+import { ComebackDialog } from "@/components/features/comeback-dialog";
+import { DayView } from "@/components/features/day-view";
 // import { MewurkLogs } from "@/components/features/mewurk-logs";
+import { NavButton } from "@/components/features/nav-button";
+import { TeamBoardButton, TeamBoardNotice, TeamClocks } from "@/components/features/team-board";
 import {
-  TeamBoardButton,
+  isNewInvite,
   TeamBoardDialog,
-  TeamBoardNotice,
-  TeamBoardRow,
   useInviteCode,
-} from "@/components/features/team-board";
-import { TimeTrackerCards } from "@/components/features/time-tracker-cards";
+} from "@/components/features/team-board-dialog";
+import { Tour } from "@/components/features/tour";
 import { WelcomeDialog } from "@/components/features/welcome-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 // import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -34,7 +35,11 @@ import { toSession } from "@/lib/attendance";
 import { toBoardUpdate } from "@/lib/team-board";
 const APP_SETTINGS_KEY = "timewiseSettings";
 const APP_SESSION_KEY = "timewiseSession";
-const MEWURK_FAREWELL_KEY = "timewise_seen_mewurk_farewell";
+const COMEBACK_KEY = "timewise_seen_comeback";
+/** How long the popup waits to learn which features are on, so it never turns up late. */
+const COMEBACK_WAIT_MS = 1500;
+const TOUR_KEY = "timewise_seen_tour";
+const TOUR_DELAY_MS = 800;
 
 const DEFAULT_FULL_DAY = { hours: 8, minutes: 15 };
 const DEFAULT_HALF_DAY = { hours: 4, minutes: 15 };
@@ -96,7 +101,12 @@ export default function Home() {
   });
 
   const [isWelcomeDialogOpen, setIsWelcomeDialogOpen] = useState(false);
-  const [isMewurkFarewellOpen, setIsMewurkFarewellOpen] = useState(false);
+  const [isComebackDue, setIsComebackDue] = useState(false);
+  const [hasWaited, setHasWaited] = useState(false);
+  useEffect(() => {
+    const timeout = setTimeout(() => setHasWaited(true), COMEBACK_WAIT_MS);
+    return () => clearTimeout(timeout);
+  }, []);
   const [currentTime, setCurrentTime] = useState(new Date());
 
   // With punches from Resource Management the dashboard shows those. Otherwise it shows the manual
@@ -130,10 +140,33 @@ export default function Home() {
     attendanceSync.status === "connected"
   );
   const [isTeamBoardOpen, setIsTeamBoardOpen] = useState(false);
+  const [isTourOpen, setIsTourOpen] = useState(false);
   const invitedCode = useInviteCode();
+  const hasNewInvite =
+    (teamBoard.status === "out" || teamBoard.status === "in") &&
+    isNewInvite(invitedCode, teamBoard);
   useEffect(() => {
-    if (invitedCode && teamBoard.status === "out") setIsTeamBoardOpen(true);
-  }, [invitedCode, teamBoard.status]);
+    if (hasNewInvite) setIsTeamBoardOpen(true);
+  }, [hasNewInvite, invitedCode]);
+
+  const hasTeamBoard = teamBoard.status !== "loading" && teamBoard.status !== "disabled";
+  const isComplete =
+    isClient && teamBoard.status !== "loading" && attendanceSync.status !== "loading";
+
+  // The tour starts by itself once, when the page is complete and nothing else is open
+  const isReadyForTour = isComplete && !isComebackDue && !isTeamBoardOpen;
+  useEffect(() => {
+    if (!isReadyForTour || localStorage.getItem(TOUR_KEY)) return;
+    const timeout = setTimeout(() => {
+      if (!document.querySelector("[role=dialog]")) setIsTourOpen(true);
+    }, TOUR_DELAY_MS);
+    return () => clearTimeout(timeout);
+  }, [isReadyForTour]);
+
+  const handleTourChange = (open: boolean) => {
+    setIsTourOpen(open);
+    if (!open) localStorage.setItem(TOUR_KEY, "true");
+  };
 
   // Mewurk integration disabled: the company no longer uses Mewurk.
   // const mewurkLogsTab = useMemo(
@@ -198,16 +231,16 @@ export default function Home() {
       }
     }
 
-    // One-time notice that the Mewurk integration is gone
-    if (!localStorage.getItem(MEWURK_FAREWELL_KEY)) {
-      setIsMewurkFarewellOpen(true);
+    // One-time notice about the new version
+    if (!localStorage.getItem(COMEBACK_KEY)) {
+      setIsComebackDue(true);
     }
   }, []); // Run once on mount
 
-  const handleMewurkFarewellChange = (open: boolean) => {
-    setIsMewurkFarewellOpen(open);
+  const handleComebackChange = (open: boolean) => {
+    setIsComebackDue(open);
     if (!open) {
-      localStorage.setItem(MEWURK_FAREWELL_KEY, "true");
+      localStorage.setItem(COMEBACK_KEY, "true");
     }
   };
 
@@ -518,33 +551,46 @@ export default function Home() {
   }
 
   return (
-    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden overflow-y-auto bg-gradient-to-br from-background via-secondary/20 to-background px-2 py-3 sm:p-6 lg:short:py-3">
+    <div className="relative isolate flex min-h-dvh w-full flex-col overflow-x-clip px-4 pb-3 pt-2 sm:px-7 sm:pt-3">
       <WelcomeDialog open={isWelcomeDialogOpen} onOpenChange={setIsWelcomeDialogOpen} />
-      <MewurkFarewellDialog open={isMewurkFarewellOpen} onOpenChange={handleMewurkFarewellChange} />
+      <ComebackDialog
+        open={isComebackDue && (isComplete || hasWaited)}
+        onOpenChange={handleComebackChange}
+        hasTeamBoard={hasTeamBoard}
+        hasSync={attendanceSync.status !== "disabled"}
+      />
 
       <TeamBoardDialog
         board={teamBoard}
         now={currentTime}
         isSyncLinked={isSyncLinked}
-        invitedCode={invitedCode}
-        open={isTeamBoardOpen && !isMewurkFarewellOpen}
+        invitedCode={hasNewInvite ? invitedCode : ""}
+        open={isTeamBoardOpen && !isComebackDue}
         onOpenChange={setIsTeamBoardOpen}
       />
 
-      <header className="mb-3 flex w-full flex-none items-center justify-between gap-3 sm:mb-4 sm:mx-auto sm:max-w-7xl lg:short:mb-2">
-        <h1 className="text-2xl font-bold font-headline text-primary sm:text-4xl">TimeWise</h1>
-        <div className="flex items-center gap-2">
+      <Tour open={isTourOpen} onOpenChange={handleTourChange} />
+
+      <header className="flex w-full flex-none items-center justify-between gap-3">
+        <h1 className="font-mono text-[0.8rem]">TimeWise</h1>
+        <div className="flex items-center gap-3 sm:gap-5">
           <TeamBoardButton board={teamBoard} onClick={() => setIsTeamBoardOpen(true)} />
-          <AttendanceSync
-            sync={attendanceSync}
-            hasTeamBoard={teamBoard.status !== "loading" && teamBoard.status !== "disabled"}
-          />
+          <AttendanceSync sync={attendanceSync} hasTeamBoard={hasTeamBoard} />
           <ThemeToggle />
+          <NavButton
+            aria-label="Guide"
+            data-tour="guide"
+            onClick={() => setIsTourOpen(true)}
+            className="-mx-2 px-2 sm:mx-0 sm:px-0"
+          >
+            <span className="sm:hidden">?</span>
+            <span className="hidden sm:inline">Guide</span>
+          </NavButton>
           <AboutSheet />
         </div>
       </header>
 
-      <main className="flex w-full min-w-0 flex-1 flex-col gap-4 sm:mx-auto sm:max-w-7xl lg:short:gap-3">
+      <main className="flex w-full min-w-0 flex-1 flex-col pt-4 lg:short:pt-2">
         {/* Tab bar hidden: Mewurk is disabled, so the tracker is the only view. Uncomment to restore.
         <Tabs defaultValue="mewurk" className="flex flex-col">
           <TabsList className="mb-3 grid h-12 w-full grid-cols-2 gap-1 p-1 sm:mb-4">
@@ -566,7 +612,12 @@ export default function Home() {
             value="tracker"
             className="mt-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col"
           > */}
-        <TimeTrackerCards
+        <DayView
+          name={teamBoard.you?.name ?? syncedToday?.employeeName ?? "You"}
+          seed={teamBoard.you?.key ?? "you"}
+          look={teamBoard.look}
+          onLookChange={teamBoard.setLook}
+          isLookShared={teamBoard.status === "in"}
           isWorkDayOver={isWorkDayOver}
           isValid={isDurationValid}
           completionTime={completionTime}
@@ -574,6 +625,7 @@ export default function Home() {
           overtime={overtime}
           timeRemaining={timeRemaining}
           progress={progress}
+          workdayMinutes={workingHours * 60 + workingMinutes}
           activeDurationMode={activeDuration.mode}
           onSetWorkDuration={setWorkDuration}
           arrivalTime={arrivalTime}
@@ -600,9 +652,10 @@ export default function Home() {
             toast({ title: "Updated", description: "Work duration settings updated." });
           }}
           onAddManualBreak={handleAddManualBreak}
-        />
+        >
+          <TeamClocks board={teamBoard} now={currentTime} onOpen={() => setIsTeamBoardOpen(true)} />
+        </DayView>
         <TeamBoardNotice board={teamBoard} />
-        <TeamBoardRow board={teamBoard} now={currentTime} onOpen={() => setIsTeamBoardOpen(true)} />
         {/* </TabsContent>
 
           <TabsContent
@@ -614,14 +667,14 @@ export default function Home() {
         </Tabs> */}
       </main>
 
-      <footer className="mx-auto w-full max-w-7xl flex-none pb-2 pt-4 text-center lg:short:pb-0 lg:short:pt-2">
-        <p className="px-2 text-xs text-muted-foreground sm:px-6 sm:text-sm">
+      <footer className="w-full flex-none pt-3">
+        <p className="text-xs text-muted-foreground">
           Built by{" "}
           <a
             href="https://www.linkedin.com/in/mitulparmar11/"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-semibold text-primary hover:underline"
+            className="underline-offset-4 hover:text-foreground hover:underline"
           >
             Mitul Parmar
           </a>{" "}
@@ -630,7 +683,7 @@ export default function Home() {
             href="https://github.com/mitulparmar7161/time-wise.git"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-semibold text-primary hover:underline"
+            className="underline-offset-4 hover:text-foreground hover:underline"
           >
             open source
           </a>

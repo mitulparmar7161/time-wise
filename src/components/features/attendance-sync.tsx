@@ -3,16 +3,10 @@
 import { format } from "date-fns";
 import { FormEvent, useState } from "react";
 
+import { InstallExtension } from "@/components/features/install-extension";
+import { NavButton } from "@/components/features/nav-button";
+import { SidePanel } from "@/components/features/side-panel";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Icons } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { useAttendanceSync } from "@/hooks/use-attendance-sync";
@@ -57,7 +51,7 @@ export function AttendanceSync({
   const [wantsPaste, setWantsPaste] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
 
-  const { status, today, updatedAt, extension } = sync;
+  const { status, today, updatedAt, extension, offersExtension } = sync;
   if (status === "loading" || status === "disabled") return null;
 
   const resetForm = () => {
@@ -95,36 +89,38 @@ export function AttendanceSync({
   };
 
   const isLinked = status === "connected" || status === "error";
-  const showsPaste = extension === "missing" || extension === "needs-employee-id" || wantsPaste;
+  const showsPaste =
+    (extension === "missing" && !offersExtension) ||
+    extension === "needs-employee-id" ||
+    wantsPaste;
   // A refused token from the extension means that sign-in ran out
   const extensionError = CONNECT_ERRORS[extension === "rejected" ? "signed-out" : extension];
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={BUTTON_TEXT[status]}>
-          <span className={`h-2 w-2 rounded-full ${DOT_COLOR[status]}`} />
-          <span className="hidden sm:inline">{BUTTON_TEXT[status]}</span>
-          <Icons.RefreshCcw className="sm:hidden" />
-        </Button>
-      </DialogTrigger>
+    <>
+      <NavButton
+        aria-label={BUTTON_TEXT[status]}
+        data-tour={status === "connected" ? "synced" : "sync"}
+        onClick={() => setIsOpen(true)}
+      >
+        <span aria-hidden className={`h-2 w-2 rounded-full ${DOT_COLOR[status]}`} />
+        <span className="sm:hidden">Sync</span>
+        <span className="hidden sm:inline">{BUTTON_TEXT[status]}</span>
+      </NavButton>
 
-      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="font-headline">Attendance sync</DialogTitle>
-          <DialogDescription>
-            {isLinked
-              ? "Your punches come from Resource Management and refresh every minute."
-              : "Fill the dashboard from your Resource Management punches."}
-            {!isLinked &&
-              hasTeamBoard &&
-              " Your name, status and finish time will also show on the team board. You can leave it at any time."}
-          </DialogDescription>
-        </DialogHeader>
-
+      <SidePanel
+        open={isOpen}
+        onOpenChange={handleOpenChange}
+        title="Attendance sync"
+        description={
+          isLinked
+            ? "Your punches come from Resource Management and refresh every minute."
+            : "Fill the dashboard from your Resource Management punches."
+        }
+      >
         {isLinked ? (
           <div className="space-y-4 text-sm">
-            <div className="space-y-1 rounded-lg border bg-muted/40 p-3">
+            <div className="space-y-1 border-y py-4">
               {today?.employeeName && <p className="font-semibold">{today.employeeName}</p>}
               <p className="text-muted-foreground">
                 {today?.punches.length
@@ -136,29 +132,36 @@ export function AttendanceSync({
               )}
             </div>
             {status === "error" && (
-              <p role="alert" className="text-amber-600">
+              <p role="alert" className="text-amber-700 dark:text-amber-400">
                 The last refresh failed. TimeWise will keep trying.
               </p>
             )}
             {today?.hasSequenceError && (
-              <p className="text-amber-600">
+              <p className="text-amber-700 dark:text-amber-400">
                 A punch looks missing or doubled today, so the break time may be off.
               </p>
             )}
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={handleDisconnect}
-              disabled={isBusy}
-            >
+            <Button variant="outline" onClick={handleDisconnect} disabled={isBusy}>
               Disconnect
             </Button>
+            {offersExtension && (
+              <div className="border-t pt-5">
+                <InstallExtension />
+              </div>
+            )}
           </div>
         ) : (
           <form onSubmit={handleConnect} className="space-y-4 text-sm">
+            {hasTeamBoard && (
+              <p className="text-muted-foreground">
+                Your name, status and finish time will also show on the team board, in a team called
+                Everyone on sync. You can leave it at any time.
+              </p>
+            )}
             {status === "expired" && (
-              <p role="alert" className="text-red-600">
-                Your sign-in ran out. Paste a new token to reconnect.
+              <p role="alert" className="text-destructive">
+                Your sign-in ran out.{" "}
+                {offersExtension ? "Connect again below." : "Paste a new token to reconnect."}
               </p>
             )}
             {extension !== "missing" && (
@@ -172,7 +175,7 @@ export function AttendanceSync({
                   {extension === "connecting" ? "Connecting..." : "Connect with the extension"}
                 </Button>
                 {extensionError && (
-                  <p role="alert" className="text-red-600">
+                  <p role="alert" className="text-destructive">
                     {extensionError}
                   </p>
                 )}
@@ -180,17 +183,18 @@ export function AttendanceSync({
                   The extension passes your sign-in to TimeWise, which uses it only to read
                   today&apos;s punches.
                 </p>
-                {!showsPaste && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="w-full"
-                    onClick={() => setWantsPaste(true)}
-                  >
-                    Paste a token instead
-                  </Button>
-                )}
               </div>
+            )}
+            {offersExtension && <InstallExtension />}
+            {!showsPaste && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full"
+                onClick={() => setWantsPaste(true)}
+              >
+                Paste a token instead
+              </Button>
             )}
             {showsPaste && (
               <>
@@ -232,7 +236,7 @@ export function AttendanceSync({
                   </div>
                 )}
                 {error && (
-                  <p role="alert" className="text-red-600">
+                  <p role="alert" className="text-destructive">
                     {error}
                   </p>
                 )}
@@ -253,7 +257,7 @@ export function AttendanceSync({
             )}
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+      </SidePanel>
+    </>
   );
 }

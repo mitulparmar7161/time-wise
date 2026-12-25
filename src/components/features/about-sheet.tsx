@@ -2,37 +2,24 @@
 
 import { useState } from "react";
 
+import { NavButton } from "@/components/features/nav-button";
+import { SidePanel } from "@/components/features/side-panel";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
 
 export function AboutSheet() {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <Sheet open={isOpen} onOpenChange={setIsOpen}>
-      <SheetTrigger asChild>
-        <Button variant="ghost" size="icon">
-          <Icons.Info className="h-6 w-6" />
-        </Button>
-      </SheetTrigger>
-      <SheetContent
-        className="w-full overflow-y-auto sm:max-w-md"
-        onOpenAutoFocus={(e) => e.preventDefault()}
+    <>
+      <NavButton onClick={() => setIsOpen(true)}>About</NavButton>
+      <SidePanel
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        title="About TimeWise"
+        description="Learn more about the project and the developer."
       >
-        <SheetHeader>
-          <SheetTitle>About TimeWise</SheetTitle>
-          <SheetDescription>Learn more about the project and the developer.</SheetDescription>
-        </SheetHeader>
-
-        <div className="py-6 text-sm text-foreground space-y-6">
+        <div className="max-w-[60ch] space-y-6 text-base">
           <div className="space-y-2">
             <h3 className="font-semibold text-lg font-headline">The Human Behind the Curtain</h3>
             <p>
@@ -55,9 +42,14 @@ export function AboutSheet() {
               AI, guided by my prompts. The other 10% is me fixing the weird stuff the AI does.
             </p>
             <p>
-              This app is <span className="font-semibold">100% client-side</span>, meaning all your
-              data stays right here in your browser. It{"'"}s also open source, so feel free to peek
-              at the code, suggest changes, or just marvel at what a human-AI pair can build.
+              The time tracker keeps your hours right here in your browser. Two extras need a
+              server: attendance sync reads today{"'"}s punches, and the team board saves your teams
+              and shows them your name, status and finish time. Connecting sync adds you to a team
+              called Everyone on sync, and you can leave any team whenever you like.
+            </p>
+            <p>
+              It{"'"}s also open source, so feel free to peek at the code, suggest changes, or just
+              marvel at what a human-AI pair can build.
             </p>
           </div>
           <div className="space-y-3">
@@ -86,7 +78,7 @@ export function AboutSheet() {
             </div>
           </div>
         </div>
-      </SheetContent>
-    </Sheet>
+      </SidePanel>
+    </>
   );
 }

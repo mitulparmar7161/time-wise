@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 
 import { cleanToken, readTokenClaims, TodayAttendance } from "@/lib/attendance";
+import { isExtensionAvailable } from "@/services/extension";
 import {
   EMPLOYEE_COOKIE,
   fetchLiveAttendance,
@@ -79,6 +80,10 @@ export async function getTodayAttendanceAction(): Promise<AttendanceResult> {
   if (result.status === "error") return { status: "error" };
 
   return { status: "connected", today: result.today };
+}
+
+export async function isExtensionAvailableAction(): Promise<boolean> {
+  return isExtensionAvailable();
 }
 
 export async function disconnectAttendanceAction() {

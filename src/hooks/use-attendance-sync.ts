@@ -7,12 +7,17 @@ import {
   ConnectResult,
   disconnectAttendanceAction,
   getTodayAttendanceAction,
+  isExtensionAvailableAction,
 } from "@/app/attendance-actions";
 import { TodayAttendance, workDateInIndia } from "@/lib/attendance";
 
 const REFRESH_MS = 60_000;
 // Set by Disconnect, so the browser extension doesn't connect you again straight away
 const PAUSED_KEY = "timewise_sync_paused";
+
+/** Chrome, Edge and the like on a computer. Phones and other browsers can't run the extension. */
+const canRunExtension = () =>
+  /Chrome\/\d/.test(navigator.userAgent) && !/Android|Mobile/.test(navigator.userAgent);
 
 export type AttendanceSyncStatus =
   | "loading"
@@ -36,6 +41,7 @@ export function useAttendanceSync() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const isLinked = status === "connected" || status === "error";
   const [extension, setExtension] = useState<ExtensionStatus>("missing");
+  const [canDownload, setCanDownload] = useState(false);
   const wasLinked = useRef(false);
   // Bumped on connect and disconnect, so a refresh already in flight can't undo them.
   const generation = useRef(0);
@@ -102,6 +108,14 @@ export function useAttendanceSync() {
     };
   }, [refresh]);
 
+  const isOn = status !== "loading" && status !== "disabled";
+  useEffect(() => {
+    if (!isOn || !canRunExtension()) return;
+    isExtensionAvailableAction()
+      .then(setCanDownload)
+      .catch(() => {}); // Pasting a token still works
+  }, [isOn]);
+
   // With the extension, connect or renew without asking, unless you chose to disconnect
   const hasExtension = extension !== "missing";
   useEffect(() => {
@@ -143,6 +157,8 @@ export function useAttendanceSync() {
     today: today?.workDate === workDateInIndia() ? today : null,
     updatedAt,
     extension,
+    /** How to get the extension, for people who can use it and don't have it. */
+    offersExtension: canDownload && !hasExtension,
     connect,
     connectWithExtension,
     disconnect,

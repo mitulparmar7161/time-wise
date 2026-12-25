@@ -12,8 +12,9 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        body: ["Inter", "sans-serif"],
-        headline: ['"Space Grotesk"', "sans-serif"],
+        body: ["Archivo", "system-ui", "sans-serif"],
+        headline: ["Archivo", "system-ui", "sans-serif"],
+        mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
         code: ["monospace"],
       },
       colors: {
@@ -50,6 +51,7 @@ export default {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
+        sand: "hsl(var(--sand))",
         chart: {
           "1": "hsl(var(--chart-1))",
           "2": "hsl(var(--chart-2))",

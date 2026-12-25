@@ -40,16 +40,27 @@ export function parseHash(result: unknown): Map<string, unknown> {
         .map(([field, value]) => [field, value])
     : Object.entries((result as Record<string, unknown> | null) ?? {});
 
+  return new Map(entries.map(([field, value]) => [field, parseValue(value)]));
+}
+
+/** HMGET comes back as values in the order they were asked for. Missing ones are left out. */
+export function parseFields(fields: string[], result: unknown): Map<string, unknown> {
+  const values = Array.isArray(result) ? result : [];
   return new Map(
-    entries.map(([field, value]) => {
-      if (typeof value !== "string") return [field, value];
-      try {
-        return [field, JSON.parse(value)];
-      } catch {
-        return [field, null];
-      }
+    fields.flatMap((field, i) => {
+      const value = parseValue(values[i]);
+      return value === null || value === undefined ? [] : [[field, value] as const];
     })
   );
+}
+
+function parseValue(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 }
 
 const sign = (value: string) =>

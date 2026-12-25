@@ -1,0 +1,20 @@
+TimeWise Attendance Sync: how to install
+
+It works in Chrome, Edge and Brave on a computer.
+
+1. Unzip the file.
+   Windows: right-click it and choose Extract All. Mac: double-click it.
+   Keep the folder somewhere safe, because the extension runs from it.
+2. Open chrome://extensions in a new tab.
+3. Turn on Developer mode. In Chrome it's at the top right.
+4. Click Load unpacked and choose the timewise-extension folder.
+5. Sign in to Resource Management in the same browser, then open or reload
+   TimeWise. It connects by itself.
+
+What it does: it passes your Resource Management sign-in to TimeWise, which uses
+it only to read today's punches. It runs on those two sites and no others.
+
+To update it: download the new zip, replace the files in the folder, then click
+the reload arrow on the extension's card in chrome://extensions.
+
+To remove it: click Remove on that same card.
