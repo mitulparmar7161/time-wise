@@ -55,6 +55,16 @@ To get a local copy up and running, follow these simple steps.
     ```
     Open [http://localhost:9002](http://localhost:9002) with your browser to see the result. The app will prompt you to enter your API key on the first run.
 
+## Attendance Sync (optional)
+
+TimeWise can fill the dashboard from today's Resource Management punches. It is off by default. To turn it on, set the API address on the server, for example in `.env.local`:
+
+```bash
+RESOURCE_MANAGEMENT_API_URL=https://your-resource-management-api/api/v1
+```
+
+A **Sync attendance** button then appears in the header, where each person pastes their own sign-in token. The token is kept in an HTTP-only cookie for up to 7 days and is used only to read that person's punches for today. Remove the variable to turn the feature off.
+
 ## Contributing
 
 Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.

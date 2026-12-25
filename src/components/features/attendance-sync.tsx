@@ -1,0 +1,201 @@
+"use client";
+
+import { format } from "date-fns";
+import { FormEvent, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Icons } from "@/components/ui/icons";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { useAttendanceSync } from "@/hooks/use-attendance-sync";
+
+const CONNECT_ERRORS: Record<string, string> = {
+  "invalid-token": "That doesn't look like a token. Copy the whole Authorization value.",
+  "needs-employee-id":
+    "Enter your employee ID too. It's the employeeId number in the same request.",
+  rejected: "Resource Management didn't accept this token. Copy a fresh one and try again.",
+  error: "Couldn't reach Resource Management. Try again in a minute.",
+  disabled: "Attendance sync is turned off.",
+};
+
+const BUTTON_TEXT: Record<string, string> = {
+  connected: "Synced",
+  error: "Sync issue",
+  expired: "Sync expired",
+  disconnected: "Sync attendance",
+};
+
+const DOT_COLOR: Record<string, string> = {
+  connected: "bg-green-500",
+  error: "bg-amber-500",
+  expired: "bg-red-500",
+  disconnected: "bg-muted-foreground/50",
+};
+
+export function AttendanceSync({ sync }: { sync: ReturnType<typeof useAttendanceSync> }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [token, setToken] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
+  const [needsEmployeeId, setNeedsEmployeeId] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  const { status, today, updatedAt } = sync;
+  if (status === "loading" || status === "disabled") return null;
+
+  const resetForm = () => {
+    setToken("");
+    setEmployeeId("");
+    setNeedsEmployeeId(false);
+    setError(null);
+  };
+
+  const handleOpenChange = (open: boolean) => {
+    setIsOpen(open);
+    if (!open) resetForm(); // Don't leave the token sitting in the page
+  };
+
+  const handleConnect = async (event: FormEvent) => {
+    event.preventDefault();
+    setIsBusy(true);
+    setError(null);
+    const result = await sync.connect(token, employeeId);
+    setIsBusy(false);
+
+    if (result === "connected") {
+      resetForm();
+      return;
+    }
+    if (result === "needs-employee-id") setNeedsEmployeeId(true);
+    setError(CONNECT_ERRORS[result]);
+  };
+
+  const handleDisconnect = async () => {
+    setIsBusy(true);
+    await sync.disconnect();
+    setIsBusy(false);
+  };
+
+  const isLinked = status === "connected" || status === "error";
+
+  return (
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" aria-label={BUTTON_TEXT[status]}>
+          <span className={`h-2 w-2 rounded-full ${DOT_COLOR[status]}`} />
+          <span className="hidden sm:inline">{BUTTON_TEXT[status]}</span>
+          <Icons.RefreshCcw className="sm:hidden" />
+        </Button>
+      </DialogTrigger>
+
+      <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="font-headline">Attendance sync</DialogTitle>
+          <DialogDescription>
+            {isLinked
+              ? "Your punches come from Resource Management and refresh every minute."
+              : "Fill the dashboard from your Resource Management punches."}
+          </DialogDescription>
+        </DialogHeader>
+
+        {isLinked ? (
+          <div className="space-y-4 text-sm">
+            <div className="space-y-1 rounded-lg border bg-muted/40 p-3">
+              {today?.employeeName && <p className="font-semibold">{today.employeeName}</p>}
+              <p className="text-muted-foreground">
+                {today?.punches.length
+                  ? `${today.punches.length} punches today`
+                  : "No punches yet today, so the manual tracker is showing."}
+              </p>
+              {updatedAt && (
+                <p className="text-muted-foreground">Last updated {format(updatedAt, "hh:mm a")}</p>
+              )}
+            </div>
+            {status === "error" && (
+              <p role="alert" className="text-amber-600">
+                The last refresh failed. TimeWise will keep trying.
+              </p>
+            )}
+            {today?.hasSequenceError && (
+              <p className="text-amber-600">
+                A punch looks missing or doubled today, so the break time may be off.
+              </p>
+            )}
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={handleDisconnect}
+              disabled={isBusy}
+            >
+              Disconnect
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={handleConnect} className="space-y-4 text-sm">
+            {status === "expired" && (
+              <p role="alert" className="text-red-600">
+                Your sign-in ran out. Paste a new token to reconnect.
+              </p>
+            )}
+            <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
+              <li>
+                Sign in to Resource Management and open the <code>/face-attendance/live</code> page.
+              </li>
+              <li>Press F12, open Network, then reload the page.</li>
+              <li>
+                Click the request starting with <code>live?date=</code>.
+              </li>
+              <li>
+                Under Request Headers, copy the <code>Authorization</code> value.
+              </li>
+            </ol>
+            <div className="space-y-1.5">
+              <Label htmlFor="rm-token">Token</Label>
+              <Input
+                id="rm-token"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="Bearer ..."
+              />
+            </div>
+            {needsEmployeeId && (
+              <div className="space-y-1.5">
+                <Label htmlFor="rm-employee-id">Employee ID</Label>
+                <Input
+                  id="rm-employee-id"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={employeeId}
+                  onChange={(e) => setEmployeeId(e.target.value)}
+                />
+              </div>
+            )}
+            {error && (
+              <p role="alert" className="text-red-600">
+                {error}
+              </p>
+            )}
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+              This token opens your whole Resource Management account until it expires. Only paste
+              your own, on your own device. TimeWise uses it only to read today&apos;s punches.
+            </p>
+            <Button type="submit" className="w-full" disabled={isBusy || !token.trim()}>
+              {isBusy ? "Connecting..." : "Connect"}
+            </Button>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
