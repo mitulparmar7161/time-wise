@@ -1,4 +1,14 @@
-import { parseLiveResponse, TodayAttendance, workDateInIndia } from "@/lib/attendance";
+import { cookies } from "next/headers";
+
+import {
+  parseLiveResponse,
+  readTokenClaims,
+  TodayAttendance,
+  workDateInIndia,
+} from "@/lib/attendance";
+
+export const TOKEN_COOKIE = "rm_token";
+export const EMPLOYEE_COOKIE = "rm_employee_id";
 
 const TIMEOUT_MS = 10_000;
 
@@ -11,6 +21,15 @@ export type LiveAttendanceResult =
 const apiUrl = () => process.env.RESOURCE_MANAGEMENT_API_URL?.replace(/\/+$/, "") || null;
 
 export const isResourceManagementEnabled = () => apiUrl() !== null;
+
+/** The connected person's token and id. The id inside the token wins over the saved one. */
+export async function getSavedCredentials() {
+  const store = await cookies();
+  const token = store.get(TOKEN_COOKIE)?.value;
+  const employeeId =
+    (token && readTokenClaims(token).employeeId) || store.get(EMPLOYEE_COOKIE)?.value;
+  return token && employeeId ? { token, employeeId } : null;
+}
 
 /** Read-only: the only Resource Management request TimeWise makes. Never log the token. */
 export async function fetchLiveAttendance(

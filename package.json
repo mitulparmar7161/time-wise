@@ -8,6 +8,7 @@
     "genkit:watch": "genkit start -- tsx --watch src/ai/dev.ts",
     "build": "next build",
     "start": "next start",
+    "build:extension": "node scripts/build-extension.mjs",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "prepare": "husky"

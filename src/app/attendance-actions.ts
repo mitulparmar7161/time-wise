@@ -3,10 +3,14 @@
 import { cookies } from "next/headers";
 
 import { cleanToken, readTokenClaims, TodayAttendance } from "@/lib/attendance";
-import { fetchLiveAttendance, isResourceManagementEnabled } from "@/services/resource-management";
+import {
+  EMPLOYEE_COOKIE,
+  fetchLiveAttendance,
+  getSavedCredentials,
+  isResourceManagementEnabled,
+  TOKEN_COOKIE,
+} from "@/services/resource-management";
 
-const TOKEN_COOKIE = "rm_token";
-const EMPLOYEE_COOKIE = "rm_employee_id";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
 export type AttendanceResult =
@@ -64,12 +68,10 @@ export async function connectAttendanceAction(
 export async function getTodayAttendanceAction(): Promise<AttendanceResult> {
   if (!isResourceManagementEnabled()) return { status: "disabled" };
 
-  const store = await cookies();
-  const token = store.get(TOKEN_COOKIE)?.value;
-  const employeeId = store.get(EMPLOYEE_COOKIE)?.value;
-  if (!token || !employeeId) return { status: "disconnected" };
+  const saved = await getSavedCredentials();
+  if (!saved) return { status: "disconnected" };
 
-  const result = await fetchLiveAttendance(token, employeeId);
+  const result = await fetchLiveAttendance(saved.token, saved.employeeId);
   if (result.status === "unauthorized") {
     await clearCookies();
     return { status: "expired" };

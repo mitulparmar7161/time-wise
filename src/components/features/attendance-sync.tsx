@@ -24,6 +24,8 @@ const CONNECT_ERRORS: Record<string, string> = {
   rejected: "Resource Management didn't accept this token. Copy a fresh one and try again.",
   error: "Couldn't reach Resource Management. Try again in a minute.",
   disabled: "Attendance sync is turned off.",
+  "signed-out":
+    "Sign in to Resource Management in this browser. TimeWise connects by itself after that.",
 };
 
 const BUTTON_TEXT: Record<string, string> = {
@@ -40,21 +42,29 @@ const DOT_COLOR: Record<string, string> = {
   disconnected: "bg-muted-foreground/50",
 };
 
-export function AttendanceSync({ sync }: { sync: ReturnType<typeof useAttendanceSync> }) {
+export function AttendanceSync({
+  sync,
+  hasTeamBoard,
+}: {
+  sync: ReturnType<typeof useAttendanceSync>;
+  hasTeamBoard: boolean;
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [token, setToken] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [needsEmployeeId, setNeedsEmployeeId] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wantsPaste, setWantsPaste] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
 
-  const { status, today, updatedAt } = sync;
+  const { status, today, updatedAt, extension } = sync;
   if (status === "loading" || status === "disabled") return null;
 
   const resetForm = () => {
     setToken("");
     setEmployeeId("");
     setNeedsEmployeeId(false);
+    setWantsPaste(false);
     setError(null);
   };
 
@@ -85,6 +95,9 @@ export function AttendanceSync({ sync }: { sync: ReturnType<typeof useAttendance
   };
 
   const isLinked = status === "connected" || status === "error";
+  const showsPaste = extension === "missing" || extension === "needs-employee-id" || wantsPaste;
+  // A refused token from the extension means that sign-in ran out
+  const extensionError = CONNECT_ERRORS[extension === "rejected" ? "signed-out" : extension];
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
@@ -103,6 +116,9 @@ export function AttendanceSync({ sync }: { sync: ReturnType<typeof useAttendance
             {isLinked
               ? "Your punches come from Resource Management and refresh every minute."
               : "Fill the dashboard from your Resource Management punches."}
+            {!isLinked &&
+              hasTeamBoard &&
+              " Your name, status and finish time will also show on the team board. You can leave it at any time."}
           </DialogDescription>
         </DialogHeader>
 
@@ -145,54 +161,96 @@ export function AttendanceSync({ sync }: { sync: ReturnType<typeof useAttendance
                 Your sign-in ran out. Paste a new token to reconnect.
               </p>
             )}
-            <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-              <li>
-                Sign in to Resource Management and open the <code>/face-attendance/live</code> page.
-              </li>
-              <li>Press F12, open Network, then reload the page.</li>
-              <li>
-                Click the request starting with <code>live?date=</code>.
-              </li>
-              <li>
-                Under Request Headers, copy the <code>Authorization</code> value.
-              </li>
-            </ol>
-            <div className="space-y-1.5">
-              <Label htmlFor="rm-token">Token</Label>
-              <Input
-                id="rm-token"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="Bearer ..."
-              />
-            </div>
-            {needsEmployeeId && (
-              <div className="space-y-1.5">
-                <Label htmlFor="rm-employee-id">Employee ID</Label>
-                <Input
-                  id="rm-employee-id"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value)}
-                />
+            {extension !== "missing" && (
+              <div className="space-y-3">
+                <Button
+                  type="button"
+                  className="w-full"
+                  onClick={sync.connectWithExtension}
+                  disabled={extension === "connecting"}
+                >
+                  {extension === "connecting" ? "Connecting..." : "Connect with the extension"}
+                </Button>
+                {extensionError && (
+                  <p role="alert" className="text-red-600">
+                    {extensionError}
+                  </p>
+                )}
+                <p className="text-muted-foreground">
+                  The extension passes your sign-in to TimeWise, which uses it only to read
+                  today&apos;s punches.
+                </p>
+                {!showsPaste && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    onClick={() => setWantsPaste(true)}
+                  >
+                    Paste a token instead
+                  </Button>
+                )}
               </div>
             )}
-            {error && (
-              <p role="alert" className="text-red-600">
-                {error}
-              </p>
+            {showsPaste && (
+              <>
+                <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
+                  <li>
+                    Sign in to Resource Management and open the <code>/face-attendance/live</code>{" "}
+                    page.
+                  </li>
+                  <li>Press F12, open Network, then reload the page.</li>
+                  <li>
+                    Click the request starting with <code>live?date=</code>.
+                  </li>
+                  <li>
+                    Under Request Headers, copy the <code>Authorization</code> value.
+                  </li>
+                </ol>
+                <div className="space-y-1.5">
+                  <Label htmlFor="rm-token">Token</Label>
+                  <Input
+                    id="rm-token"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    placeholder="Bearer ..."
+                  />
+                </div>
+                {(needsEmployeeId || extension === "needs-employee-id") && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rm-employee-id">Employee ID</Label>
+                    <Input
+                      id="rm-employee-id"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={employeeId}
+                      onChange={(e) => setEmployeeId(e.target.value)}
+                    />
+                  </div>
+                )}
+                {error && (
+                  <p role="alert" className="text-red-600">
+                    {error}
+                  </p>
+                )}
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                  This token opens your whole Resource Management account until it expires. Only
+                  paste your own, on your own device. TimeWise uses it only to read today&apos;s
+                  punches.
+                </p>
+                <Button
+                  type="submit"
+                  variant={extension === "missing" ? "default" : "outline"}
+                  className="w-full"
+                  disabled={isBusy || !token.trim()}
+                >
+                  {isBusy ? "Connecting..." : "Connect"}
+                </Button>
+              </>
             )}
-            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
-              This token opens your whole Resource Management account until it expires. Only paste
-              your own, on your own device. TimeWise uses it only to read today&apos;s punches.
-            </p>
-            <Button type="submit" className="w-full" disabled={isBusy || !token.trim()}>
-              {isBusy ? "Connecting..." : "Connect"}
-            </Button>
           </form>
         )}
       </DialogContent>

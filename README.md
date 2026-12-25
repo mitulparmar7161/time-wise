@@ -65,6 +65,27 @@ RESOURCE_MANAGEMENT_API_URL=https://your-resource-management-api/api/v1
 
 A **Sync attendance** button then appears in the header, where each person pastes their own sign-in token. The token is kept in an HTTP-only cookie for up to 7 days and is used only to read that person's punches for today. Remove the variable to turn the feature off.
 
+### Browser extension
+
+The extension connects attendance sync without pasting a token. It reads your own sign-in from Resource Management and hands it to TimeWise's server. It can only run on those two sites, and it keeps the token in memory, not on disk.
+
+1. Set the site addresses in `.env.local`:
+   ```bash
+   RESOURCE_MANAGEMENT_SITE_URL=https://your-resource-management-site
+   TIMEWISE_URLS=http://localhost:9002,https://your-timewise-site
+   ```
+2. Run `npm run build:extension`.
+3. In Chrome or Edge, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose `extension/dist`.
+
+## Team Board (optional)
+
+People who join see each other's name, status and finish time. Statuses are deleted at the end of each day. The board needs an Upstash Redis database. Adding one from the Vercel project's **Storage** tab sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
+
+- With attendance sync connected, people are added automatically and see a notice with a **Leave** button. Leaving is remembered on every device.
+- To invite people on the manual tracker, set `TEAM_BOARD_CODE` to a random code of at least 12 characters. Everyone on the board then has a **Copy invite link** button. Whoever opens the link enters their name and joins. Changing the code turns off old links, and people who already joined stay on the board.
+
+Remove the `KV_` variables to turn the board off.
+
 ## Contributing
 
 Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.

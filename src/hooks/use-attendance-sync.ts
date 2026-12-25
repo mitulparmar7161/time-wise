@@ -11,6 +11,8 @@ import {
 import { TodayAttendance, workDateInIndia } from "@/lib/attendance";
 
 const REFRESH_MS = 60_000;
+// Set by Disconnect, so the browser extension doesn't connect you again straight away
+const PAUSED_KEY = "timewise_sync_paused";
 
 export type AttendanceSyncStatus =
   | "loading"
@@ -20,11 +22,20 @@ export type AttendanceSyncStatus =
   | "expired"
   | "error"; // Connected, but the last refresh failed
 
+/** The browser extension: missing, ready, working on it, or the reason it couldn't connect. */
+export type ExtensionStatus =
+  | "missing"
+  | "ready"
+  | "connecting"
+  | ConnectResult["status"]
+  | "signed-out";
+
 export function useAttendanceSync() {
   const [status, setStatus] = useState<AttendanceSyncStatus>("loading");
   const [today, setToday] = useState<TodayAttendance | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const isLinked = status === "connected" || status === "error";
+  const [extension, setExtension] = useState<ExtensionStatus>("missing");
   const wasLinked = useRef(false);
   // Bumped on connect and disconnect, so a refresh already in flight can't undo them.
   const generation = useRef(0);
@@ -69,11 +80,48 @@ export function useAttendanceSync() {
     };
   }, [isLinked, refresh]);
 
+  useEffect(() => {
+    const onReady = () => setExtension((current) => (current === "missing" ? "ready" : current));
+    const onResult = (event: Event) => {
+      const result = (event as CustomEvent<string>).detail;
+      setExtension(
+        result === "waiting" || result === "connected" ? "ready" : (result as ExtensionStatus)
+      );
+      if (result === "connected") {
+        localStorage.removeItem(PAUSED_KEY);
+        generation.current += 1;
+        void refresh();
+      }
+    };
+    document.addEventListener("timewise:extension-ready", onReady);
+    document.addEventListener("timewise:extension-result", onResult);
+    document.dispatchEvent(new CustomEvent("timewise:extension-ping"));
+    return () => {
+      document.removeEventListener("timewise:extension-ready", onReady);
+      document.removeEventListener("timewise:extension-result", onResult);
+    };
+  }, [refresh]);
+
+  // With the extension, connect or renew without asking, unless you chose to disconnect
+  const hasExtension = extension !== "missing";
+  useEffect(() => {
+    const needsToken = status === "disconnected" || status === "expired";
+    if (hasExtension && needsToken && !localStorage.getItem(PAUSED_KEY)) {
+      document.dispatchEvent(new CustomEvent("timewise:connect"));
+    }
+  }, [hasExtension, status]);
+
+  const connectWithExtension = () => {
+    setExtension("connecting");
+    document.dispatchEvent(new CustomEvent("timewise:connect-now"));
+  };
+
   const connect = async (token: string, employeeId?: string): Promise<ConnectResult["status"]> => {
     const result = await connectAttendanceAction(token, employeeId).catch(() => ({
       status: "error" as const,
     }));
     if (result.status === "connected") {
+      localStorage.removeItem(PAUSED_KEY);
       generation.current += 1;
       showConnected(result.today);
     }
@@ -83,6 +131,7 @@ export function useAttendanceSync() {
   const disconnect = async () => {
     generation.current += 1;
     wasLinked.current = false;
+    localStorage.setItem(PAUSED_KEY, "true");
     await disconnectAttendanceAction();
     setToday(null);
     setStatus("disconnected");
@@ -93,7 +142,9 @@ export function useAttendanceSync() {
     // Yesterday's punches must not carry over if a refresh fails after midnight
     today: today?.workDate === workDateInIndia() ? today : null,
     updatedAt,
+    extension,
     connect,
+    connectWithExtension,
     disconnect,
   };
 }
