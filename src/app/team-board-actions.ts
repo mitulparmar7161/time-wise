@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 
 import { workDateInIndia } from "@/lib/attendance";
+import { assignLooks, DEFAULT_LOOK, parseLook, pickFreeLook, SandLook } from "@/lib/sand-look";
 import {
   BoardMember,
   BoardUpdate,
@@ -54,6 +55,11 @@ export type JoinResult =
   | BoardResult
   | { status: "needs-name" | "wrong-code" | "needs-sync" | "sync-expired" };
 
+type SavedMember = { name: string; seen: string; look?: unknown } | null;
+
+const looksOf = (members: Map<string, SavedMember>) =>
+  assignLooks([...members].map(([id, member]) => [id, member?.look]));
+
 const signedOut = (): BoardResult => ({ status: "out", acceptsCode: teamCode() !== null });
 
 async function loadBoard(memberId: string, update: BoardUpdate | null): Promise<BoardResult> {
@@ -70,7 +76,7 @@ async function loadBoard(memberId: string, update: BoardUpdate | null): Promise<
 
   const results = await runCommands(commands);
   const [updates, people] = results.slice(-2).map(parseHash);
-  const members = people as Map<string, { name: string; seen: string } | null>;
+  const members = people as Map<string, SavedMember>;
 
   const you = members.get(memberId);
   if (!you) {
@@ -78,13 +84,20 @@ async function loadBoard(memberId: string, update: BoardUpdate | null): Promise<
     return signedOut();
   }
 
+  const looks = looksOf(members);
+
   // Once a day: note that you're still around, and forget people who stopped using the board
   if (you.seen !== today) {
     const oldest = workDateInIndia(new Date(Date.now() - FORGET_AFTER_DAYS * 86_400_000));
     const gone = [...members].filter(([id, m]) => id !== memberId && !(m && m.seen >= oldest));
     gone.forEach(([id]) => members.delete(id));
     await runCommands([
-      ["HSET", MEMBERS_KEY, memberId, JSON.stringify({ name: you.name, seen: today })],
+      [
+        "HSET",
+        MEMBERS_KEY,
+        memberId,
+        JSON.stringify({ ...you, look: looks.get(memberId), seen: today }),
+      ],
       ...(gone.length ? [["HDEL", MEMBERS_KEY, ...gone.map(([id]) => id)]] : []),
     ]);
   }
@@ -101,6 +114,7 @@ async function loadBoard(memberId: string, update: BoardUpdate | null): Promise<
           key: publicKey(id),
           name: cleanName(member.name),
           isYou: id === memberId,
+          look: looks.get(id) ?? DEFAULT_LOOK,
           update: parsed && { ...parsed, updatedAt: String(saved?.updatedAt) },
         };
       })
@@ -119,7 +133,7 @@ export async function syncBoardAction(update: BoardUpdate | null): Promise<Board
 
 /** `isAutomatic` is for joining without a click, which respects an earlier choice to leave. */
 export async function joinBoardAction(
-  input: { name?: string; code?: string; isAutomatic?: boolean },
+  input: { name?: string; code?: string; isAutomatic?: boolean; look?: SandLook | null },
   update: BoardUpdate | null
 ): Promise<JoinResult> {
   if (!isBoardStoreEnabled()) return { status: "disabled" };
@@ -153,7 +167,14 @@ export async function joinBoardAction(
   if (!name) return { status: "needs-name" };
 
   try {
-    const member = JSON.stringify({ name, seen: workDateInIndia() });
+    // Keep the colours they already have here, or give them some that nobody else has
+    const [saved] = await runCommands([["HGETALL", MEMBERS_KEY]]);
+    const members = parseHash(saved) as Map<string, SavedMember>;
+    const look =
+      parseLook(members.get(memberId)?.look) ??
+      parseLook(input.look) ??
+      pickFreeLook([...looksOf(members).values()]);
+    const member = JSON.stringify({ name, seen: workDateInIndia(), look });
     await runCommands([
       ["HSET", MEMBERS_KEY, memberId, member],
       ["HDEL", LEFT_KEY, memberId],
@@ -166,6 +187,26 @@ export async function joinBoardAction(
       maxAge: PASS_MAX_AGE_SECONDS,
     });
     return await loadBoard(memberId, parseBoardUpdate(update));
+  } catch {
+    return { status: "error" };
+  }
+}
+
+/** Saves the colours of your sand picture and returns the board. */
+export async function saveLookAction(input: SandLook): Promise<BoardResult> {
+  if (!isBoardStoreEnabled()) return { status: "disabled" };
+  const memberId = readPass((await cookies()).get(PASS_COOKIE)?.value);
+  if (!memberId) return signedOut();
+  const look = parseLook(input);
+  if (!look) return { status: "error" };
+
+  try {
+    const [saved] = await runCommands([["HGETALL", MEMBERS_KEY]]);
+    const member = parseHash(saved).get(memberId) as SavedMember | undefined;
+    if (member) {
+      await runCommands([["HSET", MEMBERS_KEY, memberId, JSON.stringify({ ...member, look })]]);
+    }
+    return await loadBoard(memberId, null);
   } catch {
     return { status: "error" };
   }

@@ -1,4 +1,5 @@
 import { workDateInIndia } from "@/lib/attendance";
+import type { SandLook } from "@/lib/sand-look";
 
 /** Everything a person shares with the board, besides their name. */
 export interface BoardUpdate {
@@ -13,6 +14,7 @@ export interface BoardMember {
   key: string;
   name: string;
   isYou: boolean;
+  look: SandLook;
   update: (BoardUpdate & { updatedAt: string }) | null;
 }
 

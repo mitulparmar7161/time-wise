@@ -4,25 +4,26 @@
 
 @layer base {
   :root {
-    --background: 240 10% 98%;
-    --foreground: 240 5.9% 10%;
-    --card: 240 10% 100%;
-    --card-foreground: 240 5.9% 10%;
-    --popover: 240 10% 100%;
-    --popover-foreground: 240 5.9% 10%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
+    --background: 60 15% 93.5%;
+    --foreground: 0 0% 7%;
+    --card: 60 15% 93.5%;
+    --card-foreground: 0 0% 7%;
+    --popover: 60 20% 97%;
+    --popover-foreground: 0 0% 7%;
+    --primary: 0 0% 7%;
+    --primary-foreground: 60 15% 93.5%;
+    --secondary: 60 8% 87%;
+    --secondary-foreground: 0 0% 7%;
+    --muted: 60 8% 87%;
+    --muted-foreground: 60 2.7% 35.9%;
+    --accent: 60 8% 87%;
+    --accent-foreground: 0 0% 7%;
+    --destructive: 0 72% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 60 4% 80%;
+    --input: 60 3% 58%;
+    --ring: 20 92% 45%;
+    --sand: 20 100% 48%;
     --chart-1: 12 76% 61%;
     --chart-2: 173 58% 39%;
     --chart-3: 197 37% 24%;
@@ -31,25 +32,26 @@
     --radius: 0.5rem;
   }
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    --background: 240 4% 4.9%;
+    --foreground: 60 15% 93.5%;
+    --card: 240 4% 4.9%;
+    --card-foreground: 60 15% 93.5%;
+    --popover: 240 3% 9%;
+    --popover-foreground: 60 15% 93.5%;
+    --primary: 60 15% 93.5%;
+    --primary-foreground: 240 4% 4.9%;
+    --secondary: 60 2% 14%;
+    --secondary-foreground: 60 15% 93.5%;
+    --muted: 60 2% 14%;
+    --muted-foreground: 60 2.4% 59.4%;
+    --accent: 60 2% 14%;
+    --accent-foreground: 60 15% 93.5%;
+    --destructive: 0 90% 71%;
+    --destructive-foreground: 240 4% 4.9%;
+    --border: 60 1% 19%;
+    --input: 60 1% 38%;
+    --ring: 21 100% 55%;
+    --sand: 21 100% 55%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
@@ -64,5 +66,150 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/* One screen: words, sand picture, facts, then the team and the timeline along the bottom */
+@layer components {
+  /* Frames of the sand pictures. "auto" is whichever stands out on the page. */
+  [data-frame="black"],
+  [data-frame="auto"] {
+    --frame: #1f1f22;
+    --frame-light: #5a5b61;
+    --frame-dark: #0e0e10;
+    --frame-edge: #00000033;
+    --frame-text: #ffffff;
+  }
+
+  .dark [data-frame="black"] {
+    --frame: #2e2f34;
+    --frame-light: #74757d;
+    --frame-dark: #1b1b1f;
+    --frame-edge: #ffffff2e;
+  }
+
+  [data-frame="white"],
+  .dark [data-frame="auto"] {
+    --frame: #eceef0;
+    --frame-light: #ffffff;
+    --frame-dark: #c3c7ce;
+    --frame-edge: #0000001f;
+    --frame-text: #1d1d20;
+  }
+
+  [data-frame="oak"] {
+    --frame: #cf9f63;
+    --frame-light: #ecc890;
+    --frame-dark: #a37440;
+    --frame-edge: #6b471f40;
+    --frame-text: #2f1e0c;
+  }
+
+  /* Whole people only, as many as fit in what's left under the heading (1.75rem with its padding) */
+  .clock-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
+    grid-auto-rows: 7.375rem;
+    overflow: hidden;
+  }
+
+  .clock-row {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    text-align: center;
+  }
+
+  .clock-art {
+    width: 4.375rem;
+  }
+
+  /* It's on the stand when that's big enough to read */
+  .clock-name {
+    display: none;
+  }
+
+  .clock-time {
+    justify-content: center;
+  }
+
+  @media (min-width: 768px) {
+    .clock-rows {
+      max-height: 7.375rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .clock-rows {
+      max-height: round(down, 100cqh - 1.75rem, 7.375rem);
+    }
+
+    /* Larger where at least two rows of them fit */
+    @container (min-height: 20rem) {
+      .clock-rows {
+        grid-auto-rows: 9rem;
+        max-height: round(down, 100cqh - 1.75rem, 9rem);
+      }
+
+      .clock-art {
+        width: 5.75rem;
+      }
+    }
+
+    @container (max-height: 9.115rem) {
+      .clock-rows {
+        grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr));
+        grid-auto-rows: 3.5rem;
+        column-gap: 0.75rem;
+        max-height: round(down, 100cqh - 1.75rem, 3.5rem);
+      }
+
+      .clock-row {
+        flex-direction: row;
+        gap: 0.5rem;
+        text-align: left;
+      }
+
+      .clock-art {
+        width: 2.8rem;
+      }
+
+      .clock-art p {
+        display: none;
+      }
+
+      .clock-name {
+        display: block;
+      }
+
+      .clock-time {
+        justify-content: flex-start;
+      }
+    }
+  }
+
+  .day-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 1.75rem 2rem;
+  }
+
+  @media (min-width: 768px) {
+    .day-grid {
+      display: grid;
+      grid-template-areas: "glass glass" "words facts" "team facts" "line line";
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: minmax(14rem, 1fr) auto auto auto;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .day-grid {
+      gap: 1.25rem 1.5rem;
+      grid-template-areas: "words glass facts" "team glass facts" "line line line";
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) minmax(0, 5fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
   }
 }

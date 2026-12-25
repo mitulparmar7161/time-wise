@@ -1,41 +1,45 @@
-// Builds the browser extension into extension/dist. The site addresses come from the environment
-// or .env.local, so they stay out of this public repository.
-import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+// Builds the browser extension into extension/dist, to load in your own browser, and a zip to
+// send to other people. The site addresses come from the environment or .env.local, so they stay out
+// of this public repository.
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { strToU8, zipSync } from "fflate";
+
+import { buildManifest, FILES, toOrigins } from "../extension/package.mjs";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-const toOrigins = (name, fallback) => {
+const read = (name, fallback) => {
   const value = process.env[name] || fallback;
   if (!value) {
     console.error(`Set ${name} in .env.local first. See "Browser extension" in README.md.`);
     process.exit(1);
   }
-  return value.split(",").map((url) => new URL(url.trim()).origin);
+  return toOrigins(value);
 };
 
-const resourceManagement = toOrigins("RESOURCE_MANAGEMENT_SITE_URL");
-const timewise = toOrigins("TIMEWISE_URLS", "http://localhost:9002");
+const resourceManagement = read("RESOURCE_MANAGEMENT_SITE_URL");
+const timewise = read("TIMEWISE_URLS", "http://localhost:9002");
 const source = "extension";
 const output = process.argv[2] ?? path.join(source, "dist");
-const scripts = ["background.js", "resource-management.js", "timewise.js"];
 
-const manifest = {
-  manifest_version: 3,
-  name: "TimeWise Attendance Sync",
-  version: "1.0.0",
-  description: "Connects TimeWise to your own Resource Management attendance.",
-  minimum_chrome_version: "116",
-  permissions: ["storage"],
-  background: { service_worker: "background.js" },
-  // background.js reads the two site lists from here, in this order
-  content_scripts: [
-    { matches: resourceManagement.map((o) => `${o}/*`), js: ["resource-management.js"] },
-    { matches: timewise.map((o) => `${o}/*`), js: ["timewise.js"] },
-  ],
-};
-
-mkdirSync(output, { recursive: true });
-for (const script of scripts) cpSync(path.join(source, script), path.join(output, script));
-writeFileSync(path.join(output, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+for (const file of FILES) {
+  mkdirSync(path.dirname(path.join(output, file)), { recursive: true });
+  cpSync(path.join(source, file), path.join(output, file));
+}
+writeFileSync(path.join(output, "manifest.json"), buildManifest({ resourceManagement, timewise }));
 console.log(`Extension built in ${output} for ${timewise.join(", ")}`);
+
+// The zip only runs on the live site, not on a developer's computer
+const live = timewise.filter((origin) => origin.startsWith("https://"));
+if (live.length > 0) {
+  const files = Object.fromEntries(
+    FILES.map((file) => [file, new Uint8Array(readFileSync(path.join(source, file)))])
+  );
+  files["manifest.json"] = strToU8(buildManifest({ resourceManagement, timewise: live }));
+  // Beside the folder, not in it
+  const zip = `${output}/../timewise-extension.zip`;
+  writeFileSync(zip, zipSync(files));
+  console.log(`Zip to share saved as ${path.normalize(zip)}`);
+}

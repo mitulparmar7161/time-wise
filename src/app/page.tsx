@@ -13,16 +13,18 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AboutSheet } from "@/components/features/about-sheet";
 import { AttendanceSync } from "@/components/features/attendance-sync";
+import { DayView } from "@/components/features/day-view";
 import { MewurkFarewellDialog } from "@/components/features/mewurk-farewell-dialog";
 // import { MewurkLogs } from "@/components/features/mewurk-logs";
+import { NavButton } from "@/components/features/nav-button";
 import {
   TeamBoardButton,
   TeamBoardDialog,
   TeamBoardNotice,
-  TeamBoardRow,
+  TeamClocks,
   useInviteCode,
 } from "@/components/features/team-board";
-import { TimeTrackerCards } from "@/components/features/time-tracker-cards";
+import { Tour } from "@/components/features/tour";
 import { WelcomeDialog } from "@/components/features/welcome-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 // import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -35,6 +37,8 @@ import { toBoardUpdate } from "@/lib/team-board";
 const APP_SETTINGS_KEY = "timewiseSettings";
 const APP_SESSION_KEY = "timewiseSession";
 const MEWURK_FAREWELL_KEY = "timewise_seen_mewurk_farewell";
+const TOUR_KEY = "timewise_seen_tour";
+const TOUR_DELAY_MS = 800;
 
 const DEFAULT_FULL_DAY = { hours: 8, minutes: 15 };
 const DEFAULT_HALF_DAY = { hours: 4, minutes: 15 };
@@ -130,10 +134,31 @@ export default function Home() {
     attendanceSync.status === "connected"
   );
   const [isTeamBoardOpen, setIsTeamBoardOpen] = useState(false);
+  const [isTourOpen, setIsTourOpen] = useState(false);
   const invitedCode = useInviteCode();
   useEffect(() => {
     if (invitedCode && teamBoard.status === "out") setIsTeamBoardOpen(true);
   }, [invitedCode, teamBoard.status]);
+
+  // The tour starts by itself once, when the page is complete and nothing else is open
+  const isReadyForTour =
+    isClient &&
+    !isMewurkFarewellOpen &&
+    !isTeamBoardOpen &&
+    teamBoard.status !== "loading" &&
+    attendanceSync.status !== "loading";
+  useEffect(() => {
+    if (!isReadyForTour || localStorage.getItem(TOUR_KEY)) return;
+    const timeout = setTimeout(() => {
+      if (!document.querySelector("[role=dialog]")) setIsTourOpen(true);
+    }, TOUR_DELAY_MS);
+    return () => clearTimeout(timeout);
+  }, [isReadyForTour]);
+
+  const handleTourChange = (open: boolean) => {
+    setIsTourOpen(open);
+    if (!open) localStorage.setItem(TOUR_KEY, "true");
+  };
 
   // Mewurk integration disabled: the company no longer uses Mewurk.
   // const mewurkLogsTab = useMemo(
@@ -518,7 +543,7 @@ export default function Home() {
   }
 
   return (
-    <div className="flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden overflow-y-auto bg-gradient-to-br from-background via-secondary/20 to-background px-2 py-3 sm:p-6 lg:short:py-3">
+    <div className="relative isolate flex min-h-dvh w-full flex-col overflow-x-clip px-4 pb-3 pt-2 sm:px-7 sm:pt-3">
       <WelcomeDialog open={isWelcomeDialogOpen} onOpenChange={setIsWelcomeDialogOpen} />
       <MewurkFarewellDialog open={isMewurkFarewellOpen} onOpenChange={handleMewurkFarewellChange} />
 
@@ -531,20 +556,31 @@ export default function Home() {
         onOpenChange={setIsTeamBoardOpen}
       />
 
-      <header className="mb-3 flex w-full flex-none items-center justify-between gap-3 sm:mb-4 sm:mx-auto sm:max-w-7xl lg:short:mb-2">
-        <h1 className="text-2xl font-bold font-headline text-primary sm:text-4xl">TimeWise</h1>
-        <div className="flex items-center gap-2">
+      <Tour open={isTourOpen} onOpenChange={handleTourChange} />
+
+      <header className="flex w-full flex-none items-center justify-between gap-3">
+        <h1 className="font-mono text-[0.8rem]">TimeWise</h1>
+        <div className="flex items-center gap-3 sm:gap-5">
           <TeamBoardButton board={teamBoard} onClick={() => setIsTeamBoardOpen(true)} />
           <AttendanceSync
             sync={attendanceSync}
             hasTeamBoard={teamBoard.status !== "loading" && teamBoard.status !== "disabled"}
           />
           <ThemeToggle />
+          <NavButton
+            aria-label="Guide"
+            data-tour="guide"
+            onClick={() => setIsTourOpen(true)}
+            className="-mx-2 px-2 sm:mx-0 sm:px-0"
+          >
+            <span className="sm:hidden">?</span>
+            <span className="hidden sm:inline">Guide</span>
+          </NavButton>
           <AboutSheet />
         </div>
       </header>
 
-      <main className="flex w-full min-w-0 flex-1 flex-col gap-4 sm:mx-auto sm:max-w-7xl lg:short:gap-3">
+      <main className="flex w-full min-w-0 flex-1 flex-col pt-4 lg:short:pt-2">
         {/* Tab bar hidden: Mewurk is disabled, so the tracker is the only view. Uncomment to restore.
         <Tabs defaultValue="mewurk" className="flex flex-col">
           <TabsList className="mb-3 grid h-12 w-full grid-cols-2 gap-1 p-1 sm:mb-4">
@@ -566,7 +602,12 @@ export default function Home() {
             value="tracker"
             className="mt-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col"
           > */}
-        <TimeTrackerCards
+        <DayView
+          name={teamBoard.you?.name ?? syncedToday?.employeeName ?? "You"}
+          seed={teamBoard.you?.key ?? "you"}
+          look={teamBoard.look}
+          onLookChange={teamBoard.setLook}
+          isLookShared={teamBoard.status === "in"}
           isWorkDayOver={isWorkDayOver}
           isValid={isDurationValid}
           completionTime={completionTime}
@@ -574,6 +615,7 @@ export default function Home() {
           overtime={overtime}
           timeRemaining={timeRemaining}
           progress={progress}
+          workdayMinutes={workingHours * 60 + workingMinutes}
           activeDurationMode={activeDuration.mode}
           onSetWorkDuration={setWorkDuration}
           arrivalTime={arrivalTime}
@@ -600,9 +642,10 @@ export default function Home() {
             toast({ title: "Updated", description: "Work duration settings updated." });
           }}
           onAddManualBreak={handleAddManualBreak}
-        />
+        >
+          <TeamClocks board={teamBoard} now={currentTime} onOpen={() => setIsTeamBoardOpen(true)} />
+        </DayView>
         <TeamBoardNotice board={teamBoard} />
-        <TeamBoardRow board={teamBoard} now={currentTime} onOpen={() => setIsTeamBoardOpen(true)} />
         {/* </TabsContent>
 
           <TabsContent
@@ -614,14 +657,14 @@ export default function Home() {
         </Tabs> */}
       </main>
 
-      <footer className="mx-auto w-full max-w-7xl flex-none pb-2 pt-4 text-center lg:short:pb-0 lg:short:pt-2">
-        <p className="px-2 text-xs text-muted-foreground sm:px-6 sm:text-sm">
+      <footer className="w-full flex-none pt-3">
+        <p className="text-xs text-muted-foreground">
           Built by{" "}
           <a
             href="https://www.linkedin.com/in/mitulparmar11/"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-semibold text-primary hover:underline"
+            className="underline-offset-4 hover:text-foreground hover:underline"
           >
             Mitul Parmar
           </a>{" "}
@@ -630,7 +673,7 @@ export default function Home() {
             href="https://github.com/mitulparmar7161/time-wise.git"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-semibold text-primary hover:underline"
+            className="underline-offset-4 hover:text-foreground hover:underline"
           >
             open source
           </a>

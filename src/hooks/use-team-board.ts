@@ -7,9 +7,11 @@ import {
   joinBoardAction,
   JoinResult,
   leaveBoardAction,
+  saveLookAction,
   syncBoardAction,
 } from "@/app/team-board-actions";
 import { useLocalStorage } from "@/hooks/use-local-storage";
+import { DEFAULT_LOOK, SandLook } from "@/lib/sand-look";
 import type { BoardMember, BoardUpdate } from "@/lib/team-board";
 
 const REFRESH_MS = 2 * 60_000;
@@ -18,6 +20,7 @@ const RESEND_MS = 10 * 60_000;
 // Set until the person has answered the notice that they were added
 const NOTICE_KEY = "timewise_board_notice";
 const HIDDEN_KEY = "timewise_board_hidden";
+const LOOK_KEY = "timewise_sand_look";
 
 export type TeamBoardStatus = "loading" | "disabled" | "out" | "in" | "error";
 
@@ -32,6 +35,9 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
   const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [hidden, setHidden] = useLocalStorage<string[]>(HIDDEN_KEY, []);
   const [showsNotice, setShowsNotice] = useState(false);
+  // The board's copy counts once joined, so colours are the same on every device
+  const [localLook, setLocalLook] = useLocalStorage<SandLook | null>(LOOK_KEY, null);
+  const [unsavedLook, setUnsavedLook] = useState<SandLook | null>(null);
   const isJoined = useRef(false);
   const hasTriedAutoJoin = useRef(false);
   const lastSent = useRef({ key: "", at: 0 });
@@ -39,8 +45,8 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
   const generation = useRef(0);
 
   const updateKey = JSON.stringify(update);
-  const latest = useRef({ update, updateKey });
-  latest.current = { update, updateKey };
+  const latest = useRef({ update, updateKey, localLook });
+  latest.current = { update, updateKey, localLook };
 
   const apply = useCallback((result: BoardResult) => {
     if (result.status === "in") {
@@ -100,8 +106,8 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
       code?: string;
       isAutomatic?: boolean;
     }): Promise<JoinResult["status"]> => {
-      const { update, updateKey } = latest.current;
-      const result = await joinBoardAction(input, update).catch(() => ({
+      const { update, updateKey, localLook: look } = latest.current;
+      const result = await joinBoardAction({ ...input, look }, update).catch(() => ({
         status: "error" as const,
       }));
       if (result.status === "in") {
@@ -125,6 +131,26 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
       setShowsNotice(true);
     });
   }, [isSyncConnected, status, join]);
+
+  // Waits for a pause, because dragging in the colour picker changes it many times
+  useEffect(() => {
+    if (!unsavedLook || status !== "in") return;
+    const timeout = setTimeout(async () => {
+      const result = await saveLookAction(unsavedLook).catch(() => ({ status: "error" as const }));
+      if (result.status !== "in") return; // Tried again with the next change or after an outage
+      generation.current += 1;
+      apply(result);
+      setUnsavedLook((look) => (look === unsavedLook ? null : look));
+    }, 600);
+    return () => clearTimeout(timeout);
+  }, [unsavedLook, status, apply]);
+
+  const setLook = (look: SandLook) => {
+    setLocalLook(look);
+    setUnsavedLook(look);
+  };
+
+  const you = members.find((member) => member.isYou);
 
   /** Only changes your own dashboard. */
   const toggleHidden = (key: string) =>
@@ -153,6 +179,9 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
   return {
     status,
     members,
+    you,
+    look: unsavedLook ?? you?.look ?? localLook ?? DEFAULT_LOOK,
+    setLook,
     acceptsCode,
     inviteCode,
     hidden,
