@@ -108,25 +108,33 @@ function InviteLink({ code, onRenew }: { code: string; onRenew: (() => void) | n
 const LINK =
   "rounded font-medium text-foreground underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring";
 
+export interface Invite {
+  code: string;
+  /** Goes up each time a link is opened, so opening the same one again works too. */
+  opened: number;
+}
+
 /** The code from an invite link, taken out of the address bar once it's read. */
-export function useInviteCode() {
-  const [code, setCode] = useState("");
+export function useInvite(): Invite {
+  const [invite, setInvite] = useState<Invite>({ code: "", opened: 0 });
   useEffect(() => {
     const readInvite = () => {
       const { hash, pathname, search } = window.location;
       if (!hash.startsWith(INVITE_PREFIX)) return;
+      let code = "";
       try {
-        setCode(decodeURIComponent(hash.slice(INVITE_PREFIX.length)));
+        code = decodeURIComponent(hash.slice(INVITE_PREFIX.length));
       } catch {
-        setCode("");
+        // Not a link we made
       }
+      setInvite(({ opened }) => ({ code, opened: opened + 1 }));
       window.history.replaceState(null, "", pathname + search);
     };
     readInvite();
     window.addEventListener("hashchange", readInvite);
     return () => window.removeEventListener("hashchange", readInvite);
   }, []);
-  return code;
+  return invite;
 }
 
 /** Buttons that look like the ones on the day card. */
@@ -163,11 +171,14 @@ function Choices<T extends string>({
   );
 }
 
+export type AddKind = "create" | "invite";
+
 /** Creating a team, or joining one with a link or code. */
 function AddTeam({
   board,
   isSyncLinked,
   invitedCode,
+  startWith,
   onSkipInvite,
   onJoined,
   onCancel,
@@ -175,11 +186,12 @@ function AddTeam({
   board: Board;
   isSyncLinked: boolean;
   invitedCode: string;
+  startWith: AddKind;
   onSkipInvite: () => void;
   onJoined: (isNew: boolean) => void;
   onCancel: (() => void) | null;
 }) {
-  const [kind, setKind] = useState<"create" | "invite">("create");
+  const [kind, setKind] = useState<AddKind>(startWith);
   const [name, setName] = useState("");
   const [teamName, setTeamName] = useState("");
   const [code, setCode] = useState("");
@@ -221,6 +233,12 @@ function AddTeam({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+      {board.lostTeam && !isInvited && (
+        <p className="rounded-lg border p-3">
+          You&apos;re no longer in <strong>{board.lostTeam}</strong>. To come back, ask for a new
+          invite link and open it, or paste it under Join with a link.
+        </p>
+      )}
       {isInvited ? (
         <p className="text-base font-medium">
           You&apos;ve been invited to a team.{asksName && " Enter your name to join."}
@@ -301,18 +319,20 @@ function AddTeam({
         </button>
       ) : (
         canJoinEveryone && (
-          <p className="text-muted-foreground">
-            You can also{" "}
-            <button
+          <div className="space-y-3 border-t pt-5">
+            <p>
+              No link? <strong>{EVERYONE.name}</strong> is open to everyone who uses attendance
+              sync. You can leave it at any time.
+            </p>
+            <Button
               type="button"
-              className={LINK}
+              variant="outline"
               disabled={isBusy}
               onClick={() => send({ kind: "everyone" })}
             >
-              join {EVERYONE.name}
-            </button>
-            , the team of people who use attendance sync.
-          </p>
+              Join {EVERYONE.name}
+            </Button>
+          </div>
         )
       )}
     </form>
@@ -421,8 +441,7 @@ function TeamDetails({ board, now, onAdd }: { board: Board; now: Date; onAdd: ()
         />
       ) : (
         <p className="text-muted-foreground">
-          People who connect attendance sync are added here by themselves. To choose who&apos;s in,
-          create your own team.
+          Anyone with attendance sync can join this team. To choose who&apos;s in, create your own.
         </p>
       )}
       {error && (
@@ -451,25 +470,28 @@ export function TeamBoardDialog({
   board,
   now,
   isSyncLinked,
-  invitedCode,
+  invite,
+  startWith,
   open,
   onOpenChange,
 }: {
   board: Board;
   now: Date;
   isSyncLinked: boolean;
-  invitedCode: string;
+  invite: Invite;
+  /** What the form starts on for someone without a team. */
+  startWith: AddKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const [isAdding, setIsAdding] = useState(false);
-  const [answeredInvite, setAnsweredInvite] = useState("");
+  const [answered, setAnswered] = useState(0);
 
   const isJoined = board.team !== null;
-  const openInvite = invitedCode !== answeredInvite ? invitedCode : "";
+  const openInvite = invite.opened !== answered ? invite.code : "";
   const isFormOpen = !isJoined || isAdding || Boolean(openInvite);
 
-  const skipInvite = () => setAnsweredInvite(invitedCode);
+  const skipInvite = () => setAnswered(invite.opened);
   const close = () => {
     setIsAdding(false);
     skipInvite();
@@ -496,6 +518,7 @@ export function TeamBoardDialog({
           board={board}
           isSyncLinked={isSyncLinked}
           invitedCode={openInvite}
+          startWith={isJoined ? "create" : startWith}
           onSkipInvite={skipInvite}
           onJoined={(isNew) => {
             close();

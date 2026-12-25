@@ -1,7 +1,8 @@
 /**
  * The 3D stage: a moving sand picture on a pedestal, with a time and its name on the pedestal's
- * face. Sand falls as the day passes, in step with how much is done, and stops during a break.
- * Loaded on demand, because three.js is large.
+ * face, and other people's pictures on smaller pedestals behind it. Sand falls as the day passes,
+ * in step with how much is done, and stops during a break. Loaded on demand, because three.js is
+ * large.
  */
 import {
   BufferAttribute,
@@ -38,18 +39,31 @@ import { createSandPicture, PICTURE, SandPicture } from "@/lib/sand-picture";
 
 import archivo from "./stage-font/archivo-bold.json";
 
-export interface StageState {
-  /** 0 to 1 */
-  progress: number;
-  isPaused: boolean;
-  /** Another time of day is being looked at. */
-  isPreview: boolean;
-  /** On the stand of the picture. */
-  name: string;
+/** One person's sand picture. */
+export interface Figure {
+  /** Stays the same for as long as they're on the stage. */
+  id: string;
   /** Gives everyone their own mountains. */
   seed: string;
+  /** On the stand of the picture. */
+  name: string;
   look: SandLook;
-  /** On the face of the pedestal. The font only has digits, capitals, colons and apostrophes. */
+  /** 0 to 1 */
+  progress: number;
+  /** Sand is falling. */
+  isRunning: boolean;
+}
+
+export interface StageState {
+  front: Figure;
+  /**
+   * The people behind it, with a time for their pedestal. The font only has digits, capitals,
+   * colons and apostrophes. Those that don't fit are left out, from the end.
+   */
+  behind: (Figure & { text: string })[];
+  /** Another time of day is being looked at. */
+  isPreview: boolean;
+  /** On the face of the pedestal, in the same font. */
   text: string;
   /** Says what the text is, in smaller letters above it. */
   label: string;
@@ -64,6 +78,8 @@ export interface StageAnchors {
   radius: number;
   /** Size of the finger that moves the sand. */
   fingertip: number;
+  /** The pictures behind, down to the foot of their pedestals. */
+  behind: { id: string; left: number; top: number; width: number; height: number }[];
 }
 
 /** Slower while only the thin streams fall. */
@@ -82,6 +98,15 @@ const LAMP = { height: 0.95, reach: 3, follow: 9, fade: 6 };
 /** The other lights, and how much they dim while the lamp is on. */
 const SUN = { power: 2.1, dim: 0.2 };
 const SKY = { power: 1.5, dim: 0.2 };
+/**
+ * Pictures behind the main one: how many at most, how far back, and how large next to it. In
+ * pixels: the room for a name under each, its width, and the distance to what's on the page.
+ */
+const BEHIND = { most: 6, z: -2.3, largest: 0.64, smallest: 0.4, tag: 26, name: 84, gap: 14 };
+/** How far out they start, as a part of the main pedestal. Closer hides more of them. */
+const BEHIND_FROM = [0.84, 0.66, 0.5];
+/** How long a picture takes to come to the front, in seconds. */
+const MOVE_SECONDS = 0.8;
 /** What has to fit in the space on the page, in scene units. */
 const FRAME = { width: 3.2, height: 4.02, center: new Vector3(0, 0.67, 0) };
 const DISTANCE = 8.5;
@@ -128,6 +153,48 @@ function buildRoom() {
   return geometry;
 }
 
+/** Where a picture stands. */
+interface Pose {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  turn: number;
+}
+
+/** A place behind the main picture. */
+interface Slot {
+  x: number;
+  size: number;
+  /** Room for its name, in pixels. */
+  room: number;
+}
+
+/** A picture on the stage, on its way to a place: a slot, the front, or away. */
+interface Actor {
+  figure: Figure;
+  picture: SandPicture;
+  grain: number;
+  place: number | "front" | "away";
+  from: Pose;
+  /** 0 to 1, how far it is on its way. */
+  way: number;
+  /** Towards the front they pass before the others, and on the way back behind them. */
+  bow: number;
+}
+
+const FRONT: Pose = { x: 0, y: PICTURE_HEIGHT, z: 0, scale: SCALE, turn: TURN };
+/** Too small to see. */
+const AWAY: Pose = { x: 0, y: 0, z: BEHIND.z * 1.6, scale: 0.001, turn: 0 };
+
+const poseInSlot = ({ x, size }: Slot): Pose => ({
+  x,
+  y: PEDESTAL.height * (size - 1) + PICTURE_HEIGHT * size,
+  z: BEHIND.z,
+  scale: SCALE * size,
+  turn: x < 0 ? 0.3 : -0.4, // Slightly towards the middle
+});
+
 const font = new Font(archivo as unknown as ConstructorParameters<typeof Font>[0]);
 const glyphs: Record<string, { ha: number }> = archivo.glyphs;
 
@@ -171,14 +238,22 @@ function layText(group: Group, text: string, style: typeof TEXT, materials: Mesh
 
 /**
  * Draws on the canvas until stopped. The pedestal is centred on `space`, an element that can be
- * smaller than the canvas, so the room can fill the page behind the text.
+ * smaller than the canvas, so the room can fill the page behind the text. The pictures behind it
+ * keep clear of the `obstacles`.
  */
-export function startStage(
-  canvas: HTMLCanvasElement,
-  space: HTMLElement,
-  getState: () => StageState,
-  onAnchors: (anchors: StageAnchors) => void
-) {
+export function startStage({
+  canvas,
+  space,
+  obstacles,
+  getState,
+  onAnchors,
+}: {
+  canvas: HTMLCanvasElement;
+  space: HTMLElement;
+  obstacles: HTMLElement[];
+  getState: () => StageState;
+  onAnchors: (anchors: StageAnchors) => void;
+}) {
   const attributes: WebGLContextAttributes = {
     alpha: true,
     antialias: true,
@@ -208,7 +283,7 @@ export function startStage(
   const reflections = environment.fromScene(new RoomEnvironment(), 0.04);
   environment.dispose();
 
-  const lineMaterial = new LineBasicMaterial();
+  const lineMaterial = new LineBasicMaterial({ depthWrite: false });
   const ringMaterial = new LineBasicMaterial();
   const stoneMaterial = new MeshLambertMaterial();
   const textMaterial = new MeshLambertMaterial();
@@ -222,46 +297,142 @@ export function startStage(
     fragmentShader: SHADOW_FRAGMENT,
   });
 
-  scene.add(new LineSegments(buildRoom(), lineMaterial));
-  const pedestal = new Mesh(
-    new CylinderGeometry(PEDESTAL.radius, PEDESTAL.radius, PEDESTAL.height, 128),
-    stoneMaterial
-  );
-  pedestal.position.y = -PEDESTAL.height / 2;
-  const ring = new LineSegments(
-    new EdgesGeometry(new CircleGeometry(PEDESTAL.radius - 0.12, 128)),
-    ringMaterial
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.004;
-  const shadow = new Mesh(new CircleGeometry(1, 64), shadowMaterial);
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.006;
-  shadow.scale.set(1.36, 0.62, 1);
-  shadow.rotation.z = TURN;
-  scene.add(pedestal, ring, shadow);
+  const room = new LineSegments(buildRoom(), lineMaterial);
+  room.renderOrder = -1; // Drawn first, so its lines never cross what stands in it
+  scene.add(room);
+  const cylinder = new CylinderGeometry(PEDESTAL.radius, PEDESTAL.radius, PEDESTAL.height, 128);
+  const circle = new EdgesGeometry(new CircleGeometry(PEDESTAL.radius - 0.12, 128));
+  const disc = new CircleGeometry(1, 64);
+  /** Its origin is in the middle of the top. */
+  const buildPedestal = () => {
+    const pedestal = new Mesh(cylinder, stoneMaterial);
+    pedestal.position.y = -PEDESTAL.height / 2;
+    const ring = new LineSegments(circle, ringMaterial);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.004;
+    const shadow = new Mesh(disc, shadowMaterial);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.006;
+    shadow.scale.set(1.36, 0.62, 1);
+    shadow.rotation.z = TURN;
+    return new Group().add(pedestal, ring, shadow);
+  };
+  scene.add(buildPedestal());
 
+  /** Measures things on the main picture, wherever that is on its way. */
   const place = new Group();
   place.scale.setScalar(SCALE);
   place.position.y = PICTURE_HEIGHT;
   scene.add(place);
-  let picture: SandPicture | null = null;
-  let pictureSeed = "";
-  /** Starts a little earlier in the day, so some sand falls straight away. */
-  const showPicture = (seed: string, progress: number) => {
-    picture?.dispose();
-    picture?.group.removeFromParent();
-    const from = isStill() ? progress : Math.max(0, progress - 0.016);
-    picture = createSandPicture({
+
+  const smallPedestals = Array.from({ length: BEHIND.most }, () => {
+    const group = buildPedestal();
+    const words = new Group();
+    words.position.y = -0.525;
+    group.add(words);
+    group.visible = false;
+    scene.add(group);
+    return { group, words, shown: "" };
+  });
+  let slots: Slot[] = [];
+
+  const actors = new Map<string, Actor>();
+  const getFront = () => actors.get(getState().front.id)?.picture;
+
+  const createPicture = ({ seed, progress }: Figure, grain: number) => {
+    const picture = createSandPicture({
       seed: seedFrom(seed),
-      progress: from,
-      grain: GRAIN,
+      progress,
+      grain,
       reflections: reflections.texture,
     });
-    picture.group.rotation.y = TURN;
-    place.add(picture.group);
-    pictureSeed = seed;
+    scene.add(picture.group);
     return picture;
+  };
+  const removePicture = ({ group, dispose }: SandPicture) => {
+    group.removeFromParent();
+    dispose();
+  };
+
+  const poseOf = (at: Actor["place"]): Pose =>
+    at === "front" ? FRONT : at === "away" || !slots[at] ? AWAY : poseInSlot(slots[at]);
+
+  /** Where it is right now, on its way or not. */
+  const poseNow = ({ from, place: at, way, bow }: Actor): Pose => {
+    const to = poseOf(at);
+    if (way >= 1) return to;
+    const eased = way < 0.5 ? 4 * way ** 3 : 1 - (2 - 2 * way) ** 3 / 2;
+    const between = (key: keyof Pose) => from[key] + (to[key] - from[key]) * eased;
+    return {
+      x: between("x"),
+      y: between("y"),
+      z: between("z") + bow * Math.sin(Math.PI * eased),
+      scale: between("scale"),
+      turn: between("turn"),
+    };
+  };
+
+  const send = (actor: Actor, to: Actor["place"]) => {
+    if (actor.place === to) return;
+    actor.from = poseNow(actor);
+    actor.bow = to === "front" ? 1 : actor.place === "front" ? -1.7 : 0;
+    actor.place = to;
+    actor.way = isStill() ? 1 : 0;
+    if (to === "front") return;
+    actor.picture.world.touch(null);
+    actor.picture.world.hold(null);
+  };
+
+  /** Puts someone on the stage, or updates them when they're there already. */
+  const enter = (figure: Figure, to: Actor["place"]) => {
+    // Small pictures have fewer grains, which look the same size from here
+    const grain = to === "front" ? GRAIN : GRAIN / BEHIND.smallest;
+    const actor = actors.get(figure.id);
+    if (!actor) {
+      const isFirst = actors.size === 0;
+      // Starts a little earlier in the day, so some sand falls straight away
+      const early = isFirst && !isStill() ? 0.016 : 0;
+      const start = { ...figure, progress: Math.max(0, figure.progress - early) };
+      actors.set(figure.id, {
+        figure,
+        picture: createPicture(start, grain),
+        grain,
+        place: to,
+        from: to === "front" ? AWAY : { ...poseOf(to), scale: AWAY.scale },
+        way: isFirst || isStill() ? 1 : 0,
+        bow: 0,
+      });
+      return;
+    }
+    if (actor.figure.seed !== figure.seed || actor.grain > grain) {
+      removePicture(actor.picture);
+      actor.picture = createPicture(figure, grain);
+      actor.grain = grain;
+    }
+    actor.figure = figure;
+    send(actor, to);
+  };
+
+  /** Everyone keeps their place, and whoever makes room for the front one gets the place it had. */
+  const updateActors = ({ front, behind }: StageState) => {
+    const shown = behind.slice(0, slots.length);
+    const ids = new Set([front, ...shown].map(({ id }) => id));
+    actors.forEach((actor, id) => !ids.has(id) && send(actor, "away"));
+    enter(front, "front");
+
+    const taken = new Set<Actor["place"]>();
+    const waiting = shown.filter((figure) => {
+      const at = actors.get(figure.id)?.place;
+      if (typeof at !== "number" || !slots[at] || taken.has(at)) return true;
+      taken.add(at);
+      enter(figure, at);
+      return false;
+    });
+    waiting.forEach((figure) => {
+      const free = slots.findIndex((_, i) => !taken.has(i));
+      taken.add(free);
+      enter(figure, free);
+    });
   };
 
   const words = new Group();
@@ -283,24 +454,29 @@ export function startStage(
   let glowTo = 0;
   let lampPower = 0; // Dark frames need more light to show it
   let anchorsKey = "";
+  let sizeKey = "";
+  /** Pixels on the page for one scene unit, at the middle of the scene. */
+  let unit = 1;
+  /** The same for grains on the canvas, which can be finer than the page. */
+  let pixels = 1;
 
-  const applyColors = ({ look, name }: StageState) => {
+  const applyColors = ({ front }: StageState) => {
     const style = getComputedStyle(canvas);
     const raw = (color: string) =>
       (color.match(/[\d.]+/g) ?? ["0", "0", "0"]).slice(0, 3).map((part) => Number(part) / 255);
     const ink = new Color().setStyle(style.color);
     const page = new Color().setStyle(style.backgroundColor);
     const isDark = page.getHSL({ h: 0, s: 0, l: 0 }).l < 0.5;
-    if (picture) {
+    actors.forEach(({ picture, figure: { look, name }, place: at }) => {
       picture.uniforms.uInk.value.fromArray(raw(style.color));
       const { text, glow: power } = picture.setLook(look, isDark);
       picture.setName(name, text, style.fontFamily);
-      lampPower = power;
-    }
+      if (at === "front") lampPower = power;
+    });
     ringMaterial.color.setStyle(style.borderTopColor);
     lineMaterial.color.copy(ringMaterial.color).lerp(page, 0.3);
     labelMaterial.color.copy(ink).lerp(page, 0.15);
-    lamp.color.set(look.color);
+    lamp.color.set(front.look.color);
     lamp.color.multiplyScalar(1 / Math.max(lamp.color.r, lamp.color.g, lamp.color.b, 0.05));
     textMaterial.color.copy(ink);
     textSideMaterial.color.copy(ink).lerp(page, isDark ? 0.72 : 0.2);
@@ -314,10 +490,14 @@ export function startStage(
     if (!width || !height || !target.width || !target.height) return false;
 
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(width, height, false);
-    const scale = Math.min((target.width * 1.08) / FRAME.width, target.height / FRAME.height);
-    camera.fov = (2 * Math.atan(height / (2 * DISTANCE * scale)) * 180) / Math.PI;
+    const key = `${width} ${height} ${ratio}`;
+    if (key !== sizeKey) {
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(width, height, false);
+      sizeKey = key;
+    }
+    unit = Math.min((target.width * 1.08) / FRAME.width, target.height / FRAME.height);
+    camera.fov = (2 * Math.atan(height / (2 * DISTANCE * unit)) * 180) / Math.PI;
     camera.aspect = width / height;
     camera.setViewOffset(
       width,
@@ -327,32 +507,122 @@ export function startStage(
       width,
       height
     );
-    if (picture) {
-      picture.uniforms.uPixels.value = ratio * SCALE * DISTANCE * scale;
-    }
+    camera.updateMatrixWorld();
+    pixels = ratio * DISTANCE * unit;
     return true;
   };
 
-  /** Tells the page where to put its notes, and where the ring can be grabbed. */
+  /** From the scene to the window. */
+  const toWindow = (x: number, y: number, z: number) => {
+    const box = canvas.getBoundingClientRect();
+    const point = new Vector3(x, y, z).project(camera);
+    return {
+      x: box.left + ((point.x + 1) / 2) * box.width,
+      y: box.top + ((1 - point.y) / 2) * box.height,
+    };
+  };
+
+  /** The space a picture of this size takes in the window, when it's this far to the side. */
+  const measureSlot = ({ x, size }: Pick<Slot, "x" | "size">) => {
+    const radius = PEDESTAL.radius * size;
+    const y = PEDESTAL.height * (size - 1) + PICTURE_HEIGHT * size;
+    const left = toWindow(x - radius, -PEDESTAL.height, BEHIND.z).x;
+    const right = toWindow(x + radius, -PEDESTAL.height, BEHIND.z).x;
+    return {
+      left,
+      width: right - left,
+      top: toWindow(x, y + PICTURE.ring * SCALE * size, BEHIND.z).y,
+      bottom: toWindow(x, -PEDESTAL.height, BEHIND.z + radius).y,
+    };
+  };
+
+  /** Finds the largest pictures that fit beside the pedestal, clear of what's on the page. */
+  const findSlots = (count: number): Slot[] => {
+    const wanted = Math.min(count, BEHIND.most);
+    for (const from of wanted ? BEHIND_FROM : []) {
+      const found = findSlotsFrom(from, wanted);
+      if (found.length) return found;
+    }
+    return [];
+  };
+
+  const findSlotsFrom = (start: number, wanted: number): Slot[] => {
+    const box = canvas.getBoundingClientRect();
+    const blocks = obstacles.map((item) => item.getBoundingClientRect()).filter((b) => b.width);
+    const middle = toWindow(0, 0, 0).x;
+    const inner = (toWindow(PEDESTAL.radius, 0, 0).x - middle) * start;
+    let best: { left: number; right: number; size: number; width: number; space: number[] } | null =
+      null;
+
+    for (let size = BEHIND.largest; size >= BEHIND.smallest - 0.001; size -= 0.02) {
+      const { width, top, bottom } = measureSlot({ x: 0, size });
+      const near = blocks.filter((b) => b.top < bottom + BEHIND.tag && b.bottom > top);
+      const isLeft = (b: DOMRect) => b.left + b.right < middle * 2;
+      const from = Math.max(box.left + 4, ...near.filter(isLeft).map((b) => b.right + BEHIND.gap));
+      const to = Math.min(
+        box.right - 4,
+        ...near.filter((b) => !isLeft(b)).map((b) => b.left - BEHIND.gap)
+      );
+      const space = [middle - inner - from, to - middle - inner];
+      const [left, right] = space.map((room) =>
+        Math.max(0, Math.floor(room / Math.max(width, BEHIND.name)))
+      );
+      const total = Math.min(wanted, left + right);
+      if (total > (best ? Math.min(wanted, best.left + best.right) : 0)) {
+        best = { left, right, size, width, space };
+      }
+      if (total === wanted) break;
+    }
+    if (!best) return [];
+
+    const total = Math.min(wanted, best.left + best.right);
+    const right = Math.min(best.right, Math.max(Math.ceil(total / 2), total - best.left));
+    const { size, width, space } = best;
+    const perPixel = (2 * PEDESTAL.radius * size) / width;
+    const line = (many: number, room: number, side: 1 | -1) => {
+      const each = Math.min(Math.max(width * 1.2, BEHIND.name * 1.1), room / Math.max(many, 1));
+      return Array.from({ length: many }, (_, i) => ({
+        x: side * (inner + each * (i + 0.5)) * perPixel,
+        size,
+        room: each,
+      }));
+    };
+    return [...line(right, space[1], 1), ...line(total - right, space[0], -1)].sort(
+      (a, b) => Math.abs(a.x) - Math.abs(b.x)
+    );
+  };
+
+  /** Tells the page where to put its notes, and where the pictures can be reached. */
   const reportAnchors = () => {
-    const canvasBox = canvas.getBoundingClientRect();
     const box = space.getBoundingClientRect();
     const locate = (x: number, y: number) => {
-      const point = place.localToWorld(new Vector3(x, y, 0)).project(camera);
-      return {
-        x: Math.round(((point.x + 1) / 2) * canvasBox.width + canvasBox.left - box.left),
-        y: Math.round(((1 - point.y) / 2) * canvasBox.height + canvasBox.top - box.top),
-      };
+      const at = place.localToWorld(new Vector3(x, y, 0));
+      const point = toWindow(at.x, at.y, at.z);
+      return { x: Math.round(point.x - box.left), y: Math.round(point.y - box.top) };
     };
     const middle = locate(0, 0);
     const side = locate(PICTURE.ring, 0).x;
-    const anchors = {
+    const anchors: StageAnchors = {
       side: side + 8,
       top: locate(0, 0.45).y,
       bottom: locate(0, -0.5).y,
       middle,
       radius: side - middle.x,
       fingertip: Math.max(8, locate(FINGER, 0).x - middle.x),
+      behind: [...actors.values()]
+        .filter(({ place: at }) => typeof at === "number")
+        .map(({ figure, place: at }) => {
+          const slot = slots[at as number];
+          const { left, width, top, bottom } = measureSlot(slot);
+          return {
+            id: figure.id,
+            left: Math.round(left + (width - slot.room) / 2 - box.left),
+            top: Math.round(top - box.top),
+            width: Math.round(slot.room),
+            height: Math.round(bottom - top),
+          };
+        })
+        .sort((a, b) => a.left - b.left),
     };
     const key = JSON.stringify(anchors);
     if (key === anchorsKey) return;
@@ -360,8 +630,7 @@ export function startStage(
     onAnchors(anchors);
   };
 
-  const draw = () => {
-    const state = getState();
+  const draw = (state: StageState) => {
     if (state.label !== shownLabel) {
       layText(label, state.label, LABEL, [labelMaterial, textSideMaterial]);
       shownLabel = state.label;
@@ -370,8 +639,29 @@ export function startStage(
       layText(words, state.text, TEXT, [textMaterial, textSideMaterial]);
       shownText = state.text;
     }
+    smallPedestals.forEach((small, i) => {
+      const slot = slots[i];
+      const actor = [...actors.values()].find(({ place: at }) => at === i);
+      small.group.visible = !!slot && !!actor;
+      if (!slot || !actor) return;
+      const text = state.behind.find(({ id }) => id === actor.figure.id)?.text ?? "";
+      if (text !== small.shown) {
+        layText(small.words, text, TEXT, [textMaterial, textSideMaterial]);
+        small.shown = text;
+      }
+      small.group.position.set(slot.x, PEDESTAL.height * (slot.size - 1), BEHIND.z);
+      small.group.scale.setScalar(slot.size);
+      small.words.rotation.y = (slot.x < 0 ? 1 : -1) * 0.2;
+    });
+    actors.forEach((actor) => {
+      const { x, y, z, scale, turn } = poseNow(actor);
+      const { group, uniforms } = actor.picture;
+      group.position.set(x, y, z);
+      group.scale.setScalar(scale);
+      group.rotation.y = turn;
+      uniforms.uPixels.value = pixels * scale;
+    });
     applyColors(state);
-    if (!applySize()) return;
     renderer.render(scene, camera);
     reportAnchors();
   };
@@ -379,21 +669,44 @@ export function startStage(
   const frame = (now: number) => {
     request = 0;
     if (document.hidden) return;
+    if (!applySize()) return;
     const state = getState();
-    const isNew = !picture || state.seed !== pictureSeed;
-    const { world, drops, uniforms, refresh, measureFloors } =
-      picture && !isNew ? picture : showPicture(state.seed, state.progress);
+    slots = findSlots(state.behind.length);
+    updateActors(state);
+
+    const all = [...actors.values()];
+    const isMoving = all.some(({ way, picture }) => way < 1 || !picture.world.isAsleep);
     const isLampMoving = lamp.position.distanceTo(lampTo) > 0.01 || Math.abs(glow - glowTo) > 0.01;
-    const wasMoving = !world.isAsleep;
-    const isCalm = !wasMoving && !isLampMoving;
+    const isCalm = !isMoving && !isLampMoving;
     if (now - last < (isCalm ? CALM_FRAME_MS : FRAME_MS)) return wake();
     const elapsed = Math.min(0.05, (now - last) / 1000);
+    const passed = Math.min(0.12, (now - last) / 1000); // Keeps moves short on slow computers
     last = now;
+    time += elapsed;
 
-    world.setProgress(state.progress, state.isPreview, isStill());
-    world.step(elapsed);
-    if (wasMoving || !world.isAsleep) refresh();
-    if (wasMoving && world.angle === 0) measureFloors();
+    let isBusy = false;
+    all.forEach((actor) => {
+      const { figure, place: at } = actor;
+      const { world, drops, uniforms, refresh, measureFloors } = actor.picture;
+      const isPreview = at === "front" && state.isPreview;
+      const wasMoving = !world.isAsleep;
+      world.setProgress(figure.progress, isPreview, isStill());
+      world.step(elapsed);
+      if (wasMoving || !world.isAsleep) refresh();
+      if (wasMoving && world.angle === 0) measureFloors();
+      actor.way = Math.min(1, actor.way + passed / MOVE_SECONDS);
+
+      // The thin streams stop on a break, after the day is done, and while it's being played with
+      const isRunning = figure.isRunning && !isPreview && figure.progress < 0.999 && !isStill();
+      drops.visible = isRunning && world.angle === 0;
+      if (isRunning) uniforms.uTime.value = time;
+      isBusy ||= isRunning || !world.isAsleep || actor.way < 1;
+
+      if (at === "away" && actor.way >= 1) {
+        removePicture(actor.picture);
+        actors.delete(figure.id);
+      }
+    });
 
     lamp.position.lerp(lampTo, isLampMoving ? Math.min(1, elapsed * LAMP.follow) : 1);
     glow = isLampMoving ? glow + (glowTo - glow) * Math.min(1, elapsed * LAMP.fade) : glowTo;
@@ -401,13 +714,8 @@ export function startStage(
     sun.intensity = SUN.power * (1 - SUN.dim * glow);
     sky.intensity = SKY.power * (1 - SKY.dim * glow);
 
-    // The thin streams stop on a break, after the day is done, and while it's being played with
-    const isRunning = !state.isPaused && !state.isPreview && state.progress < 0.999 && !isStill();
-    drops.visible = isRunning && world.angle === 0;
-    if (isRunning) uniforms.uTime.value = time += elapsed;
-
-    draw();
-    if (isRunning || !world.isAsleep || isLampMoving) wake();
+    draw(state);
+    if (isBusy || isLampMoving) wake();
   };
 
   function wake() {
@@ -430,6 +738,7 @@ export function startStage(
   const resize = new ResizeObserver(wake);
   resize.observe(canvas);
   resize.observe(space);
+  obstacles.forEach((item) => resize.observe(item));
   document.addEventListener("visibilitychange", wake);
   wake();
 
@@ -440,19 +749,19 @@ export function startStage(
       place.worldToLocal(locate(clientX, clientY, 0)),
     /** Turns the ring to an angle, or lets go of it. */
     hold: (angle: number | null) => {
-      picture?.world.hold(angle);
+      getFront()?.world.hold(angle);
       wake();
     },
     /** How far the ring has been turned. */
-    getAngle: () => picture?.world.angle ?? 0,
+    getAngle: () => getFront()?.world.angle ?? 0,
     /** Turns it over once: 1 to the left, -1 to the right. */
     turnOver: (way: 1 | -1) => {
-      picture?.world.turnOver(way);
+      getFront()?.world.turnOver(way);
       wake();
     },
     /** Moves a finger through the sand, or lifts it. */
     touch: (at: { x: number; y: number } | null) => {
-      picture?.world.touch(at);
+      getFront()?.world.touch(at);
       wake();
     },
     /** Shines a light where the pointer is in the window, or puts it out. */
@@ -474,7 +783,7 @@ export function startStage(
         }
       });
       letterCache.clear();
-      picture?.dispose();
+      actors.forEach(({ picture }) => picture.dispose());
       reflections.dispose();
       [
         lineMaterial,

@@ -10,20 +10,21 @@ import {
   leaveTeamAction,
   removePersonAction,
   renewInviteAction,
+  restoreTeamsAction,
   saveLookAction,
   syncBoardAction,
 } from "@/app/team-board-actions";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { DEFAULT_LOOK, SandLook } from "@/lib/sand-look";
-import { BoardUpdate, EVERYONE } from "@/lib/team-board";
+import { BoardUpdate } from "@/lib/team-board";
 
 const REFRESH_MS = 2 * 60_000;
 // Your card's time stays fresh while TimeWise is open, without a write on every refresh
 const RESEND_MS = 10 * 60_000;
-// Set until the person has answered the notice that they were added
-const NOTICE_KEY = "timewise_board_notice";
 const HIDDEN_KEY = "timewise_board_hidden";
 const TEAM_KEY = "timewise_board_team";
+// Its name, to say which team it was if you're no longer in it
+const TEAM_NAME_KEY = "timewise_board_team_name";
 const LOOK_KEY = "timewise_sand_look";
 
 export type TeamBoardStatus = "loading" | "disabled" | "out" | "in" | "error";
@@ -33,19 +34,20 @@ const failed = () => ({ status: "error" as const });
 
 /**
  * Pass null while there is nothing to share, for example before the first punch.
- * With `isSyncConnected` the person is added to the team of everyone on sync, without a click.
+ * With `isSyncConnected`, someone in a new browser gets back the teams they're already in.
  */
 export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolean) {
   const [status, setStatus] = useState<TeamBoardStatus>("loading");
   const [board, setBoard] = useState<JoinedBoard | null>(null);
   const [hidden, setHidden] = useLocalStorage<string[]>(HIDDEN_KEY, []);
-  const [showsNotice, setShowsNotice] = useState(false);
+  /** The team you were in until someone removed you, or it was deleted. */
+  const [lostTeam, setLostTeam] = useState<string | null>(null);
   // The board's copy counts once joined, so colours are the same on every device
   const [localLook, setLocalLook] = useLocalStorage<SandLook | null>(LOOK_KEY, null);
   const [unsavedLook, setUnsavedLook] = useState<SandLook | null>(null);
   const isJoined = useRef(false);
   const teamId = useRef<string | null>(null);
-  const hasTriedAutoJoin = useRef(false);
+  const hasTriedRestoring = useRef(false);
   const lastSent = useRef({ key: "", at: 0 });
   // Bumped on every change, so a refresh already in flight can't undo it.
   const generation = useRef(0);
@@ -59,6 +61,7 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
       isJoined.current = true;
       teamId.current = result.team.id;
       localStorage.setItem(TEAM_KEY, result.team.id);
+      localStorage.setItem(TEAM_NAME_KEY, result.team.name);
       setBoard(result);
       setStatus("in");
     } else if (result.status === "error") {
@@ -66,6 +69,11 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
       setStatus(isJoined.current ? "error" : "out");
     } else {
       isJoined.current = false;
+      if (result.status === "out") {
+        teamId.current = null;
+        localStorage.removeItem(TEAM_KEY);
+        localStorage.removeItem(TEAM_NAME_KEY);
+      }
       lastSent.current = { key: "", at: 0 };
       setBoard(null);
       setStatus(result.status);
@@ -81,6 +89,10 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
     const result = await syncBoardAction(teamId.current, isDue ? update : null).catch(failed);
     if (startedIn !== generation.current) return;
     if (isDue && result.status === "in") lastSent.current = { key: updateKey, at: Date.now() };
+    const isGone =
+      result.status === "out" || (result.status === "in" && result.team.id !== teamId.current);
+    const before = localStorage.getItem(TEAM_NAME_KEY);
+    if (isGone && teamId.current && before) setLostTeam(before);
     apply(result);
   }, [apply]);
 
@@ -113,6 +125,7 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
       if (result.status === "in") {
         generation.current += 1;
         lastSent.current = { key: updateKey, at: Date.now() };
+        setLostTeam(null);
         apply(result);
       }
       return result;
@@ -120,17 +133,19 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
     [apply]
   );
 
-  useEffect(() => setShowsNotice(localStorage.getItem(NOTICE_KEY) !== null), []);
-
   useEffect(() => {
-    if (!isSyncConnected || status !== "out" || hasTriedAutoJoin.current) return;
-    hasTriedAutoJoin.current = true;
-    void join({ kind: "everyone", isAutomatic: true }).then((result) => {
-      if (result.status !== "in" || result.team.id !== EVERYONE.id) return;
-      localStorage.setItem(NOTICE_KEY, "true");
-      setShowsNotice(true);
-    });
-  }, [isSyncConnected, status, join]);
+    if (!isSyncConnected || status !== "out" || hasTriedRestoring.current) return;
+    hasTriedRestoring.current = true;
+    const startedIn = generation.current;
+    const { update, updateKey } = latest.current;
+    void restoreTeamsAction(update)
+      .catch(failed)
+      .then((result) => {
+        if (result.status !== "in" || startedIn !== generation.current) return;
+        lastSent.current = { key: updateKey, at: Date.now() };
+        apply(result);
+      });
+  }, [isSyncConnected, status, apply]);
 
   // Waits for a pause, because dragging in the colour picker changes it many times
   useEffect(() => {
@@ -157,11 +172,6 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
   const toggleHidden = (key: string) =>
     setHidden((keys) => (keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]));
 
-  const dismissNotice = () => {
-    localStorage.removeItem(NOTICE_KEY);
-    setShowsNotice(false);
-  };
-
   /** Shows the result of a change. False if it didn't work, and then nothing changes here. */
   const change = async (action: Promise<BoardResult>): Promise<boolean> => {
     generation.current += 1;
@@ -170,13 +180,6 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
     generation.current += 1;
     apply(result);
     return true;
-  };
-
-  const leave = async (id: string): Promise<boolean> => {
-    hasTriedAutoJoin.current = true;
-    const hasLeft = await change(leaveTeamAction(id));
-    if (hasLeft && id === EVERYONE.id) dismissNotice();
-    return hasLeft;
   };
 
   return {
@@ -191,10 +194,9 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
     setLook,
     hidden,
     toggleHidden,
-    showsNotice: showsNotice && (status === "in" || status === "error"),
-    dismissNotice,
+    lostTeam,
     join,
-    leave,
+    leave: (id: string) => change(leaveTeamAction(id)),
     showTeam: (id: string) => change(syncBoardAction(id, null)),
     removePerson: (id: string, key: string) => change(removePersonAction(id, key)),
     renewInvite: (id: string) => change(renewInviteAction(id)),

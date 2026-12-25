@@ -44,8 +44,8 @@ export function AboutSheet() {
             <p>
               The time tracker keeps your hours right here in your browser. Two extras need a
               server: attendance sync reads today{"'"}s punches, and the team board saves your teams
-              and shows them your name, status and finish time. Connecting sync adds you to a team
-              called Everyone on sync, and you can leave any team whenever you like.
+              and shows them your name, status and finish time. You&apos;re only in the teams you
+              join, and you can leave any of them whenever you like.
             </p>
             <p>
               It{"'"}s also open source, so feel free to peek at the code, suggest changes, or just

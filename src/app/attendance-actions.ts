@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 
 import { cleanToken, readTokenClaims, TodayAttendance } from "@/lib/attendance";
-import { isExtensionAvailable } from "@/services/extension";
+import { getSignInUrl } from "@/services/extension";
 import {
   EMPLOYEE_COOKIE,
   fetchLiveAttendance,
@@ -82,8 +82,9 @@ export async function getTodayAttendanceAction(): Promise<AttendanceResult> {
   return { status: "connected", today: result.today };
 }
 
-export async function isExtensionAvailableAction(): Promise<boolean> {
-  return isExtensionAvailable();
+/** Where to sign in for the browser extension, or null when it isn't offered here. */
+export async function getSignInUrlAction(): Promise<string | null> {
+  return getSignInUrl();
 }
 
 export async function disconnectAttendanceAction() {

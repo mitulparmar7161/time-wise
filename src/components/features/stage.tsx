@@ -1,9 +1,17 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import { KeyboardEvent, PointerEvent, ReactNode, useEffect, useRef, useState } from "react";
+import {
+  KeyboardEvent,
+  PointerEvent,
+  ReactNode,
+  RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
-import type { StageAnchors, StageState } from "@/lib/stage";
+import type { Figure, StageAnchors, StageState } from "@/lib/stage";
 import { cn } from "@/lib/utils";
 
 type Stage3D = NonNullable<ReturnType<typeof import("@/lib/stage").startStage>>;
@@ -17,37 +25,57 @@ export interface Reading {
   label: string;
 }
 
+/** Someone whose sand picture stands behind the one in front. */
+export interface PersonBehind extends Figure {
+  /** On their pedestal, for example "6:09 PM". */
+  text: string;
+  /** For example "On a break, until 6:09 PM". */
+  status: string;
+  /** Class with the colour of the dot beside their name. */
+  dot: string;
+}
+
 /** Movement in pixels that makes a tap a turn. */
 const DRAG_FROM = 4;
+/** Room under a picture behind for its name, in pixels. */
+const NAME_TAG_HEIGHT = 26;
 
 /**
  * The 3D sand picture, centred in this element, with buttons to choose the time on its pedestal.
- * The ring can be turned and the glass tapped, which moves the sand but never the time. On wide
- * screens its room fills the whole page. Without 3D support nothing shows here, and the rest of the
- * page says the same things.
+ * The ring can be turned and the glass tapped, which moves the sand but never the time. Other
+ * people's pictures stand behind it, and a click brings one to the front. On wide screens the room
+ * fills the whole page. Without 3D support nothing shows here, and the rest of the page says the
+ * same things.
  */
 export function Stage({
-  progress,
-  isPaused,
-  left,
-  worked,
+  front,
+  behind,
+  onBringForward,
+  obstacles,
+  notes,
   readings,
   selected,
   onSelect,
   moment,
-  name,
-  seed,
-  look,
+  hint,
+  isHintNeeded,
   children,
-}: Pick<StageState, "progress" | "isPaused" | "name" | "seed" | "look"> & {
-  /** Notes beside the sand. */
-  left: string;
-  worked: string;
+}: Pick<StageState, "front"> & {
+  behind: PersonBehind[];
+  onBringForward: (id: string) => void;
+  /** Parts of the page that the pictures behind keep clear of. */
+  obstacles: RefObject<HTMLElement>[];
+  /** Beside the sand, when nobody stands there. */
+  notes: { left: string; worked: string } | null;
   readings: Reading[];
   selected: string;
   onSelect: (id: string) => void;
   /** Shown on the pedestal instead, while another moment of the day is being looked at. */
   moment: Pick<Reading, "value" | "label"> | null;
+  /** One line under the buttons. */
+  hint: ReactNode;
+  /** The line says something that isn't on the page otherwise, so it shows without 3D too. */
+  isHintNeeded: boolean;
   /** Goes after the buttons. */
   children?: ReactNode;
 }) {
@@ -64,11 +92,12 @@ export function Stage({
     const next = readings[(readings.indexOf(reading) + 1) % readings.length];
     if (next) onSelect(next.id);
   };
-  const state = { progress, isPaused, isPreview: moment !== null, text, label, name, seed, look };
+  const state: StageState = { front, behind, isPreview: moment !== null, text, label };
   const latest = useRef(state);
   latest.current = state;
   const stage = useRef<Stage3D | null>(null);
   const { resolvedTheme } = useTheme();
+  const obstaclesRef = useRef(obstacles);
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -76,12 +105,13 @@ export function Stage({
     import("@/lib/stage")
       .then(({ startStage }) => {
         if (isGone || !canvasRef.current || !spaceRef.current) return;
-        stage.current = startStage(
-          canvasRef.current,
-          spaceRef.current,
-          () => latest.current,
-          setAnchors
-        );
+        stage.current = startStage({
+          canvas: canvasRef.current,
+          space: spaceRef.current,
+          obstacles: obstaclesRef.current.flatMap(({ current }) => current ?? []),
+          getState: () => latest.current,
+          onAnchors: setAnchors,
+        });
         if (!stage.current) return;
         stop = stage.current.stop;
         setIsReady(true);
@@ -96,11 +126,10 @@ export function Stage({
   }, []);
 
   // While sand is falling it redraws by itself. This is for everything else.
-  const step = Math.round(progress * 500);
-  useEffect(
-    () => stage.current?.wake(),
-    [step, isPaused, state.isPreview, text, label, name, seed, look, resolvedTheme]
+  const stateKey = JSON.stringify(state, (key, value) =>
+    key === "progress" ? Math.round(value * 500) : value
   );
+  useEffect(() => stage.current?.wake(), [stateKey, resolvedTheme]);
 
   const shine = (event: PointerEvent) => {
     if (event.pointerType === "mouse") stage.current?.shine({ x: event.clientX, y: event.clientY });
@@ -124,11 +153,19 @@ export function Stage({
           aria-hidden
           className="pointer-events-none absolute -inset-x-4 -top-16 -z-10 h-[calc(100%+7rem)] w-[calc(100%+2rem)] border-border bg-background text-foreground [mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)] sm:-inset-x-7 sm:w-[calc(100%+3.5rem)] lg:fixed lg:inset-0 lg:h-full lg:w-full lg:[mask-image:none]"
         />
+        {anchors?.behind.map(({ id, ...box }) => {
+          const person = behind.find((other) => other.id === id);
+          return (
+            person && (
+              <Behind key={id} person={person} box={box} onClick={() => onBringForward(id)} />
+            )
+          );
+        })}
         {anchors && <Ring stage={stage} anchors={anchors} />}
-        {anchors && readings.length > 0 && (
+        {anchors && notes && !anchors.behind.length && (
           <>
-            <Note x={anchors.side} y={anchors.top} value={left} name="left" />
-            <Note x={anchors.side} y={anchors.bottom} value={worked} name="worked" />
+            <Note x={anchors.side} y={anchors.top} value={notes.left} name="left" />
+            <Note x={anchors.side} y={anchors.bottom} value={notes.worked} name="worked" />
           </>
         )}
       </div>
@@ -163,15 +200,45 @@ export function Stage({
         {children}
       </div>
       <p
-        aria-hidden
         className={cn(
           "flex-none pt-1.5 text-center text-xs text-muted-foreground cramped:hidden",
-          (!isReady || !reading) && "invisible"
+          (!isReady || !reading) && !isHintNeeded && "invisible"
         )}
       >
-        Drag the sand, or click to flip it. Your time won&apos;t change.
+        {hint}
       </p>
     </div>
+  );
+}
+
+/** Someone's picture behind the main one, with their name under it. A click brings it forward. */
+function Behind({
+  person: { name, status, dot },
+  box,
+  onClick,
+}: {
+  person: PersonBehind;
+  box: { left: number; top: number; width: number; height: number };
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-behind
+      aria-label={`Bring ${name}'s clock to the front. ${status}.`}
+      title={`${name}: ${status}`}
+      className="group absolute flex cursor-pointer flex-col items-center justify-end outline-none"
+      style={{ ...box, height: box.height + NAME_TAG_HEIGHT }}
+      onClick={(event) => {
+        event.stopPropagation(); // The pedestal around it has its own click
+        onClick();
+      }}
+    >
+      <span className="flex h-6 max-w-full items-center gap-1.5 rounded-full border bg-background px-2 text-xs font-medium transition-colors group-hover:border-foreground group-hover:bg-foreground group-hover:text-background group-focus-visible:ring-2 group-focus-visible:ring-ring">
+        <span aria-hidden className={cn("h-1.5 w-1.5 flex-none rounded-full", dot)} />
+        <span className="truncate">{name}</span>
+      </span>
+    </button>
   );
 }
 

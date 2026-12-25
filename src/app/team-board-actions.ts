@@ -39,10 +39,8 @@ export type BoardResult =
   | ({ status: "in"; canJoinEveryone: boolean } & LoadedBoard);
 
 export type JoinRequest =
-  /** The team for people with attendance sync. Automatic joining respects an earlier choice to leave. */
-  | { kind: "everyone"; isAutomatic?: boolean }
-  | { kind: "invite"; code: string }
-  | { kind: "create"; teamName: string };
+  /** The team for people with attendance sync. */
+  { kind: "everyone" } | { kind: "invite"; code: string } | { kind: "create"; teamName: string };
 
 export type JoinResult =
   | BoardResult
@@ -139,21 +137,16 @@ export async function joinTeamAction(
   if (!isBoardStoreEnabled()) return { status: "disabled" };
   try {
     const isEveryone = request.kind === "everyone";
-    const isAutomatic = isEveryone && request.isAutomatic === true;
+    // Tabs opened before this changed still try to add people without asking
+    if (isEveryone && "isAutomatic" in request) return { status: "out" };
     const teamName = request.kind === "create" ? cleanName(request.teamName) : "";
     if (request.kind === "create" && !teamName) return { status: "needs-team-name" };
 
     const you = await identify(isEveryone);
     if ("status" in you) return you;
     const { memberId } = you;
-    const { person, hasLeftEveryone, teamIds } = await getPerson(memberId);
+    const { person, teamIds } = await getPerson(memberId);
     const status = parseBoardUpdate(update);
-
-    if (isAutomatic && hasLeftEveryone) {
-      if (!teamIds.length) return { status: "out" };
-      await savePass(memberId); // A new browser: back to the teams they're still in
-      return await showBoard(memberId, null, status);
-    }
 
     const name = you.name || cleanName(person?.name) || cleanName(input.name);
     if (!name) return { status: "needs-name" };
@@ -180,6 +173,21 @@ export async function joinTeamAction(
     });
     await savePass(memberId);
     return await showBoard(memberId, team.id, status);
+  } catch {
+    return { status: "error" };
+  }
+}
+
+/** For someone synced in a new browser: brings back the teams they're in. Never joins one. */
+export async function restoreTeamsAction(update: BoardUpdate | null): Promise<BoardResult> {
+  if (!isBoardStoreEnabled()) return { status: "disabled" };
+  try {
+    const you = await identify(true);
+    if ("status" in you || !(await getPerson(you.memberId)).teamIds.length) {
+      return { status: "out" };
+    }
+    await savePass(you.memberId);
+    return await showBoard(you.memberId, null, parseBoardUpdate(update));
   } catch {
     return { status: "error" };
   }

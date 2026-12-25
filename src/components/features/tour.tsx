@@ -15,7 +15,7 @@ interface TourCard {
 
 const TEAM = {
   title: "Your team",
-  text: "See who's working, who's on a break and when everyone finishes. Team board has the full list, the invite link and your other teams.",
+  text: "Your teammates' sand clocks stand behind yours. Click one, or a name in the list, to bring it to the front and see their time. Team board has the invite link and your other teams.",
 };
 
 /** For each step, the first card whose target is on the page is shown. Steps without one are left out. */
@@ -65,15 +65,15 @@ const STEPS: TourCard[][] = [
     { target: "team-board", ...TEAM },
     {
       target: "team-join",
-      title: "Make your own team",
-      text: "Create a team and send the invite link, or open the link a teammate sent you. Then you see when everyone finishes.",
+      title: "Create or join a team",
+      text: "Create a team and send the invite link, or join with the link a teammate sent you. Then their sand clocks stand behind yours.",
     },
   ],
   [
     {
       target: "sync",
-      title: "Let your punches do the work",
-      text: "Attendance sync fills in your day by itself. Open this to set it up, step by step.",
+      title: "Connect your attendance",
+      text: "Press this orange button and follow the three steps. After that, your punches fill in your day by themselves.",
     },
     {
       target: "synced",

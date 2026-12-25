@@ -1,14 +1,15 @@
 "use client";
 
 import { format } from "date-fns";
-import { ReactNode, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 
 import { DayLog, EditField, EditToday } from "@/components/features/day-edit";
 import { DayPanel } from "@/components/features/day-panel";
 import { DayTimeline } from "@/components/features/day-timeline";
 import { LookPicker } from "@/components/features/look-picker";
 import { SidePanel } from "@/components/features/side-panel";
-import { Reading, Stage } from "@/components/features/stage";
+import { PersonBehind, Reading, Stage } from "@/components/features/stage";
+import { STATES, Teammate } from "@/components/features/team-board";
 import { Button } from "@/components/ui/button";
 import { LogEntry } from "@/hooks/use-time-tracking";
 import { formatClock, formatDuration, getBreaks, getSegments, workedAt } from "@/lib/day-timeline";
@@ -49,7 +50,12 @@ interface DayViewProps {
   look: SandLook;
   onLookChange: (look: SandLook) => void;
   isLookShared: boolean;
-  /** Your team's clocks, shown under yours. */
+  /** Their sand clocks stand behind yours. */
+  teammates: Teammate[];
+  /** The teammate whose sand clock is in front, or null for your own. */
+  viewed: Teammate | null;
+  onView: (key: string | null) => void;
+  /** What's left to set up and your team's clocks, shown under yours. */
   children?: ReactNode;
 }
 
@@ -57,6 +63,62 @@ const BIG_CLOCK =
   "text-[clamp(3rem,15vw,4.25rem)] font-bold leading-[0.98] tracking-[-0.02em] md:text-[3.5rem] lg:text-[clamp(2.75rem,min(4.6vw,9vh),6.5rem)]";
 
 const time = (date: Date | number) => format(date, "h:mm a");
+
+/** Your own sand clock on the stage. The others go by their key on the team board. */
+const YOU = "you";
+
+const toFigure = ({ key, name, look, progress, state, isStale }: Teammate) => ({
+  id: key,
+  seed: key,
+  name,
+  look,
+  progress,
+  isRunning: state === "working" && !isStale,
+});
+
+const toPersonBehind = (teammate: Teammate): PersonBehind => {
+  const { state, doneBy, isStale } = teammate;
+  const until = doneBy ? time(doneBy) : "";
+  const { label, dot } = STATES[state];
+  return {
+    ...toFigure(teammate),
+    text: state === "done" ? "Done" : until,
+    status:
+      state === "working" || state === "break"
+        ? `${label}${isStale ? " when last seen" : ""}, until ${until}`
+        : label,
+    dot,
+  };
+};
+
+function getTeammateReadings({ state, doneBy, clock }: Teammate): Reading[] {
+  if (!doneBy || state === "none") {
+    return [{ id: "finish", name: "Finish time", value: "No update", label: "Today" }];
+  }
+  const finish = {
+    id: "finish",
+    name: "Finish time",
+    value: time(doneBy),
+    label: state === "done" ? "Finished at" : "Finishes at",
+  };
+  if (state === "done") return [finish];
+  return [
+    finish,
+    {
+      id: "left",
+      name: "Time left",
+      value: clock,
+      label: "Left today",
+    },
+  ];
+}
+
+const TEAMMATE_HINTS: Record<Teammate["state"], (teammate: Teammate) => string> = {
+  working: ({ name, clock }) => `${name} is working, ${clock} left`,
+  break: ({ name, clock }) => `${name} is on a break, ${clock} left`,
+  done: ({ name }) => `${name} is done for today`,
+  none: ({ name }) => `${name} hasn't opened TimeWise today`,
+};
 
 export function DayView(props: DayViewProps) {
   const {
@@ -82,6 +144,9 @@ export function DayView(props: DayViewProps) {
     look,
     onLookChange,
     isLookShared,
+    teammates,
+    viewed,
+    onView,
     children,
   } = props;
   const [editing, setEditing] = useState<EditField | null>(null);
@@ -90,6 +155,26 @@ export function DayView(props: DayViewProps) {
   const [plannedBreak, setPlannedBreak] = useState(0);
   const pictureRef = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<number | null>(null);
+  const wordsRef = useRef<HTMLDivElement>(null);
+  const teamRef = useRef<HTMLDivElement>(null);
+  const factsRef = useRef<HTMLDivElement>(null);
+
+  // The timeline and the break planner are about your own day, so they bring your clock back
+  const isAboutYou = picked !== null || plannedBreak > 0;
+  useEffect(() => {
+    if (isAboutYou) onView(null);
+  }, [isAboutYou, onView]);
+  const viewedKey = viewed?.key ?? null;
+  useEffect(() => {
+    if (!viewedKey) return;
+    setPicked(null);
+    // On phones the list is further down than the clock
+    const isStill = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    pictureRef.current?.scrollIntoView({
+      block: "nearest",
+      behavior: isStill ? "instant" : "smooth",
+    });
+  }, [viewedKey]);
 
   const isRunning = isValid && completionTime && arrivalTime;
   const now = currentTime.getTime();
@@ -137,9 +222,35 @@ export function DayView(props: DayViewProps) {
         },
       ];
 
+  const you = {
+    id: YOU,
+    seed,
+    name,
+    look,
+    progress: isRunning && workdayMs ? Math.min(1, worked / workdayMs) : 0,
+    isRunning: !isPaused,
+  };
+  const others = teammates.filter(({ key }) => key !== viewedKey).map(toPersonBehind);
+  // You go first, so there's always room for you
+  const behind = viewed
+    ? [
+        {
+          ...you,
+          name: "You",
+          text: isRunning ? time(completionTime) : "",
+          status: "Back to your own clock",
+          dot: isPaused ? STATES.break.dot : STATES.working.dot,
+        },
+        ...others,
+      ]
+    : others;
+
   return (
     <div className="day-grid w-full min-w-0 flex-1">
-      <div className="order-2 [grid-area:words] md:order-none lg:pt-[clamp(0rem,6vh,5rem)]">
+      <div
+        ref={wordsRef}
+        className="order-2 [grid-area:words] md:order-none lg:w-fit lg:pt-[clamp(0rem,6vh,5rem)]"
+      >
         {isRunning ? (
           <div data-tour="clock">
             <h2 className={BIG_CLOCK}>
@@ -210,7 +321,10 @@ export function DayView(props: DayViewProps) {
       </div>
 
       {/* On wide screens it fits as many clocks as there's room for */}
-      <div className="order-4 min-h-0 min-w-0 [grid-area:team] empty:hidden md:order-none lg:max-w-sm lg:[container-type:size]">
+      <div
+        ref={teamRef}
+        className="order-4 flex min-h-0 min-w-0 flex-col gap-4 [grid-area:team] empty:hidden md:order-none lg:max-w-sm lg:short:gap-2"
+      >
         {children}
       </div>
 
@@ -220,35 +334,69 @@ export function DayView(props: DayViewProps) {
         className="relative order-1 h-[22rem] min-h-0 [grid-area:glass] md:order-none md:h-auto"
       >
         <Stage
-          progress={isRunning && workdayMs ? Math.min(1, worked / workdayMs) : 0}
-          isPaused={isPaused}
-          left={isOver ? "0m" : difference}
-          worked={formatDuration(worked)}
-          readings={readings}
+          front={viewed ? toFigure(viewed) : you}
+          behind={behind}
+          onBringForward={(id) => onView(id === YOU ? null : id)}
+          obstacles={[wordsRef, teamRef, factsRef]}
+          notes={
+            isRunning && !viewed
+              ? { left: isOver ? "0m" : difference, worked: formatDuration(worked) }
+              : null
+          }
+          readings={viewed ? getTeammateReadings(viewed) : readings}
           selected={readingId}
           onSelect={setReadingId}
           moment={
-            preview === null
+            preview === null || viewed
               ? null
               : {
                   value: time(preview),
                   label: preview > now ? "Looking ahead" : isPaused ? "On a break" : "Working",
                 }
           }
-          name={name}
-          seed={seed}
-          look={look}
+          isHintNeeded={viewed !== null}
+          hint={
+            viewed ? (
+              <span className="font-medium tabular-nums text-foreground">
+                {TEAMMATE_HINTS[viewed.state](viewed)}
+                {viewed.isStale &&
+                  viewed.state !== "none" &&
+                  ` (${viewed.note.replace("As", "as")})`}
+              </span>
+            ) : behind.length ? (
+              "Click a teammate's clock to bring it to the front."
+            ) : (
+              "Drag the sand, or click to flip it. Your time won't change."
+            )
+          }
         >
-          <LookPicker
-            look={look}
-            onChange={onLookChange}
-            isShared={isLookShared}
-            pictureRef={pictureRef}
-          />
+          {viewed ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 rounded-full px-4"
+              onClick={() => onView(null)}
+            >
+              Back to your clock
+            </Button>
+          ) : (
+            <LookPicker
+              look={look}
+              onChange={onLookChange}
+              isShared={isLookShared}
+              pictureRef={pictureRef}
+            />
+          )}
         </Stage>
+        <p role="status" className="sr-only">
+          {viewed && `${viewed.name}'s clock is in front.`}
+        </p>
       </div>
 
-      <div className="order-5 min-w-0 [grid-area:facts] md:order-none lg:w-full lg:max-w-sm lg:justify-self-end lg:pt-[clamp(0rem,2vh,2rem)]">
+      <div
+        ref={factsRef}
+        className="order-5 min-w-0 [grid-area:facts] md:order-none lg:w-full lg:max-w-sm lg:justify-self-end lg:pt-[clamp(0rem,2vh,2rem)]"
+      >
         <DayPanel
           arrivalTime={arrivalTime}
           completionTime={isRunning ? completionTime : null}

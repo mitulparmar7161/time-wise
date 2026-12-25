@@ -34,9 +34,9 @@ const MAX_NEW_TEAMS_PER_DAY = 30;
 //   team:<id>           "team" -> name, secret, owner; and member id -> when they joined
 //   memberships:<id>    team id -> team name, for one person
 //   board:day:<date>    member id -> today's status, deleted at midnight
-//   board:left          synced people who left, so they aren't added again automatically
 const PEOPLE_KEY = "timewise:people";
-const LEFT_KEY = "timewise:board:left";
+/** People used to be added to this team without asking, so nobody is kept in it. */
+const UNASKED_TEAM_ID = "everyone";
 const INFO_FIELD = "team";
 const teamKey = (teamId: string) => `timewise:team:${teamId}`;
 const membershipsKey = (memberId: string) => `timewise:memberships:${memberId}`;
@@ -83,15 +83,13 @@ const looksOf = (ids: string[], people: Map<string, Person>) =>
   assignLooks(ids.map((id) => [id, people.get(id)?.look]));
 
 export async function getPerson(memberId: string) {
-  const [saved, left, teams] = await runCommands([
+  const [saved, teams] = await runCommands([
     ["HMGET", PEOPLE_KEY, memberId],
-    ["HGET", LEFT_KEY, memberId],
     ["HGETALL", membershipsKey(memberId)],
   ]);
   return {
     person: (parseFields([memberId], saved).get(memberId) as Person | undefined) ?? null,
-    hasLeftEveryone: Boolean(left),
-    teamIds: [...parseHash(teams).keys()],
+    teamIds: [...parseHash(teams).keys()].filter((id) => id !== UNASKED_TEAM_ID),
   };
 }
 
@@ -146,7 +144,6 @@ export async function addMember(
     ["EXPIRE", teamKey(team.id), FORGET_TEAM_AFTER_SECONDS],
     ["HSET", membershipsKey(memberId), team.id, JSON.stringify(team.name)],
     ["EXPIRE", membershipsKey(memberId), FORGET_TEAM_AFTER_SECONDS],
-    ...(team.id === EVERYONE.id ? [["HDEL", LEFT_KEY, memberId]] : []),
   ]);
 }
 
@@ -156,6 +153,11 @@ export async function saveLook(memberId: string, look: SandLook) {
   await runCommands([["HSET", PEOPLE_KEY, memberId, JSON.stringify({ ...person, look })]]);
 }
 
+const forget = (memberId: string): Command[] => [
+  ["HDEL", PEOPLE_KEY, memberId],
+  ["HDEL", dayKey(workDateInIndia()), memberId],
+];
+
 /** Takes someone out of a team. Without any team left, nothing about them is kept. */
 export async function removeMember(memberId: string, teamId: string) {
   const [savedTeam, savedTeams] = await runCommands([
@@ -163,15 +165,16 @@ export async function removeMember(memberId: string, teamId: string) {
     ["HGETALL", membershipsKey(memberId)],
   ]);
   const others = [...parseTeam(savedTeam).members.keys()].filter((id) => id !== memberId);
-  const isLastTeam = [...parseHash(savedTeams).keys()].every((id) => id === teamId);
+  const isLastTeam = [...parseHash(savedTeams).keys()].every(
+    (id) => id === teamId || id === UNASKED_TEAM_ID
+  );
   const commands: Command[] = [
     others.length ? ["HDEL", teamKey(teamId), memberId] : ["DEL", teamKey(teamId)],
     ["HDEL", membershipsKey(memberId), teamId],
   ];
   if (isLastTeam) {
-    commands.push(["HDEL", PEOPLE_KEY, memberId], ["HDEL", dayKey(workDateInIndia()), memberId]);
+    commands.push(...forget(memberId));
   }
-  if (teamId === EVERYONE.id) commands.push(["HSET", LEFT_KEY, memberId, 1]);
   await runCommands(commands);
 }
 
@@ -221,7 +224,7 @@ export async function loadBoard(
 
   let currentId = teamId;
   let team = parseTeam(savedTeam);
-  const outdated: string[] = [];
+  const outdated = teams.delete(UNASKED_TEAM_ID) ? [UNASKED_TEAM_ID] : [];
   while (!currentId || !teams.has(currentId) || !team.members.has(memberId)) {
     // Someone else may have removed you, or the team is gone
     if (currentId && teams.delete(currentId)) outdated.push(currentId);
@@ -230,7 +233,12 @@ export async function loadBoard(
     currentId = next;
     team = await readTeam(next);
   }
-  if (outdated.length) await runCommands([["HDEL", membershipsKey(memberId), ...outdated]]);
+  if (outdated.length) {
+    await runCommands([
+      ["HDEL", membershipsKey(memberId), ...outdated],
+      ...(teams.size ? [] : forget(memberId)),
+    ]);
+  }
   if (!currentId || !teams.size) return null;
 
   const today = workDateInIndia();
