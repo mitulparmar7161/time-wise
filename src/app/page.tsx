@@ -12,14 +12,26 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { AboutSheet } from "@/components/features/about-sheet";
+import { AttendanceSync } from "@/components/features/attendance-sync";
 import { MewurkFarewellDialog } from "@/components/features/mewurk-farewell-dialog";
 // import { MewurkLogs } from "@/components/features/mewurk-logs";
+import {
+  TeamBoardButton,
+  TeamBoardDialog,
+  TeamBoardNotice,
+  TeamBoardRow,
+  useInviteCode,
+} from "@/components/features/team-board";
 import { TimeTrackerCards } from "@/components/features/time-tracker-cards";
 import { WelcomeDialog } from "@/components/features/welcome-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 // import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAttendanceSync } from "@/hooks/use-attendance-sync";
 import { useLocalStorage } from "@/hooks/use-local-storage";
+import { useTeamBoard } from "@/hooks/use-team-board";
 import { useToast } from "@/hooks/use-toast";
+import { toSession } from "@/lib/attendance";
+import { toBoardUpdate } from "@/lib/team-board";
 const APP_SETTINGS_KEY = "timewiseSettings";
 const APP_SESSION_KEY = "timewiseSession";
 const MEWURK_FAREWELL_KEY = "timewise_seen_mewurk_farewell";
@@ -86,6 +98,42 @@ export default function Home() {
   const [isWelcomeDialogOpen, setIsWelcomeDialogOpen] = useState(false);
   const [isMewurkFarewellOpen, setIsMewurkFarewellOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
+
+  // With punches from Resource Management the dashboard shows those. Otherwise it shows the manual
+  // session, which is left untouched while synced.
+  const attendanceSync = useAttendanceSync();
+  const { today: syncedToday } = attendanceSync;
+  const syncedSession = useMemo(() => syncedToday && toSession(syncedToday), [syncedToday]);
+  const isSynced = Boolean(syncedSession);
+  const session = syncedSession ?? sessionState;
+
+  const requiredMinutes = isSynced ? syncedToday?.requiredMinutes : null;
+  const fullDay = {
+    hours: requiredMinutes
+      ? Math.floor(requiredMinutes / 60)
+      : parseInt(settings.fullDayHours, 10) || 0,
+    minutes: requiredMinutes ? requiredMinutes % 60 : parseInt(settings.fullDayMinutes, 10) || 0,
+  };
+  const syncedDay =
+    activeDuration.mode === "half" ? getHalfDay(fullDay.hours, fullDay.minutes) : fullDay;
+  const { hours: workingHours, minutes: workingMinutes } = isSynced ? syncedDay : activeDuration;
+
+  // The manual session starts by itself when the app opens, so while attendance is connected only
+  // real punches are shared with the team.
+  const isSyncLinked = attendanceSync.status === "connected" || attendanceSync.status === "error";
+  const isSharable =
+    isSynced || attendanceSync.status === "disconnected" || attendanceSync.status === "disabled";
+  const teamBoard = useTeamBoard(
+    isSharable
+      ? toBoardUpdate(session, workingHours * 60 + workingMinutes, isSynced ? "sync" : "manual")
+      : null,
+    attendanceSync.status === "connected"
+  );
+  const [isTeamBoardOpen, setIsTeamBoardOpen] = useState(false);
+  const invitedCode = useInviteCode();
+  useEffect(() => {
+    if (invitedCode && teamBoard.status === "out") setIsTeamBoardOpen(true);
+  }, [invitedCode, teamBoard.status]);
 
   // Mewurk integration disabled: the company no longer uses Mewurk.
   // const mewurkLogsTab = useMemo(
@@ -237,7 +285,7 @@ export default function Home() {
     currentTotalBreakMs,
     workDoneMs,
   } = useMemo(() => {
-    if (!isClient || !sessionState.startTime)
+    if (!isClient || !session.startTime)
       return {
         arrivalTime: null,
         completionTime: null,
@@ -249,9 +297,6 @@ export default function Home() {
         currentTotalBreakMs: 0,
         workDoneMs: 0,
       };
-
-    const workingHours = activeDuration.hours;
-    const workingMinutes = activeDuration.minutes;
 
     if (isNaN(workingHours) || isNaN(workingMinutes)) {
       return {
@@ -267,7 +312,7 @@ export default function Home() {
       };
     }
 
-    const arrivalTimeDate = new Date(sessionState.startTime);
+    const arrivalTimeDate = new Date(session.startTime);
     if (!isValid(arrivalTimeDate)) {
       return {
         arrivalTime: null,
@@ -285,14 +330,14 @@ export default function Home() {
 
     // Calculate current break duration if active
     let additionalBreakMs = 0;
-    if (sessionState.isOnBreak && sessionState.breakStartTime) {
+    if (session.isOnBreak && session.breakStartTime) {
       additionalBreakMs = Math.max(
         0,
-        currentTime.getTime() - new Date(sessionState.breakStartTime).getTime()
+        currentTime.getTime() - new Date(session.breakStartTime).getTime()
       );
     }
 
-    const totalBreakTimeMs = (sessionState.totalBreakMs || 0) + additionalBreakMs;
+    const totalBreakTimeMs = (session.totalBreakMs || 0) + additionalBreakMs;
 
     const completionTimeDate = new Date(arrivalTimeDate.getTime() + workingMs + totalBreakTimeMs);
     const timeRemainingMs = completionTimeDate.getTime() - currentTime.getTime();
@@ -317,18 +362,18 @@ export default function Home() {
       workDoneMs: Math.max(0, workDoneMs),
     };
   }, [
-    activeDuration,
+    workingHours,
+    workingMinutes,
     currentTime,
     isClient,
-    sessionState.startTime,
-    sessionState.totalBreakMs,
-    sessionState.isOnBreak,
-    sessionState.breakStartTime,
+    session.startTime,
+    session.totalBreakMs,
+    session.isOnBreak,
+    session.breakStartTime,
   ]);
 
   const setWorkDuration = (mode: "full" | "half") => {
-    const fullHours = parseInt(settings.fullDayHours, 10) || 0;
-    const fullMinutes = parseInt(settings.fullDayMinutes, 10) || 0;
+    const { hours: fullHours, minutes: fullMinutes } = fullDay;
 
     if (mode === "full") {
       setActiveDuration({
@@ -477,15 +522,29 @@ export default function Home() {
       <WelcomeDialog open={isWelcomeDialogOpen} onOpenChange={setIsWelcomeDialogOpen} />
       <MewurkFarewellDialog open={isMewurkFarewellOpen} onOpenChange={handleMewurkFarewellChange} />
 
+      <TeamBoardDialog
+        board={teamBoard}
+        now={currentTime}
+        isSyncLinked={isSyncLinked}
+        invitedCode={invitedCode}
+        open={isTeamBoardOpen && !isMewurkFarewellOpen}
+        onOpenChange={setIsTeamBoardOpen}
+      />
+
       <header className="mb-3 flex w-full flex-none items-center justify-between gap-3 sm:mb-4 sm:mx-auto sm:max-w-7xl lg:short:mb-2">
         <h1 className="text-2xl font-bold font-headline text-primary sm:text-4xl">TimeWise</h1>
         <div className="flex items-center gap-2">
+          <TeamBoardButton board={teamBoard} onClick={() => setIsTeamBoardOpen(true)} />
+          <AttendanceSync
+            sync={attendanceSync}
+            hasTeamBoard={teamBoard.status !== "loading" && teamBoard.status !== "disabled"}
+          />
           <ThemeToggle />
           <AboutSheet />
         </div>
       </header>
 
-      <main className="flex w-full min-w-0 flex-1 flex-col gap-4 sm:mx-auto sm:max-w-7xl">
+      <main className="flex w-full min-w-0 flex-1 flex-col gap-4 sm:mx-auto sm:max-w-7xl lg:short:gap-3">
         {/* Tab bar hidden: Mewurk is disabled, so the tracker is the only view. Uncomment to restore.
         <Tabs defaultValue="mewurk" className="flex flex-col">
           <TabsList className="mb-3 grid h-12 w-full grid-cols-2 gap-1 p-1 sm:mb-4">
@@ -521,9 +580,10 @@ export default function Home() {
           onStartTimeChange={handleStartTimeChange}
           totalBreakMs={currentTotalBreakMs}
           workDoneMs={workDoneMs}
-          isOnBreak={sessionState.isOnBreak}
+          isOnBreak={session.isOnBreak}
           onToggleBreak={handleToggleBreak}
-          logs={sessionState.logs || []}
+          logs={session.logs || []}
+          isSynced={isSynced}
           fullDayHours={settings.fullDayHours}
           fullDayMinutes={settings.fullDayMinutes}
           onDurationSettingsChange={(hours, minutes) => {
@@ -541,6 +601,8 @@ export default function Home() {
           }}
           onAddManualBreak={handleAddManualBreak}
         />
+        <TeamBoardNotice board={teamBoard} />
+        <TeamBoardRow board={teamBoard} now={currentTime} onOpen={() => setIsTeamBoardOpen(true)} />
         {/* </TabsContent>
 
           <TabsContent

@@ -100,6 +100,11 @@ export default {
   plugins: [
     tailwindcssAnimate,
     // Laptop-height windows. Used as `lg:short:*` to tighten spacing so the dashboard fits.
-    plugin(({ addVariant }) => addVariant("short", "@media (max-height: 780px)")),
+    plugin(({ addVariant }) => {
+      addVariant("short", "@media (max-height: 820px)");
+      // Too short for the team row, or tall enough for its bigger cards
+      addVariant("cramped", "@media (max-height: 649px)");
+      addVariant("tall", "@media (min-height: 860px)");
+    }),
   ],
 } satisfies Config;

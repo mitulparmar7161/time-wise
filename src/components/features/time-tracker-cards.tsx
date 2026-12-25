@@ -34,6 +34,8 @@ interface TimeTrackerCardsProps {
   onDurationSettingsChange: (hours: string, minutes: string) => void;
   onAddManualBreak: (minutes: number) => void;
   workDoneMs: number;
+  /** Punches come from Resource Management, so manual edits are hidden. */
+  isSynced?: boolean;
 }
 
 export function TimeTrackerCards({
@@ -57,10 +59,14 @@ export function TimeTrackerCards({
   onDurationSettingsChange,
   onAddManualBreak,
   workDoneMs,
+  isSynced = false,
 }: TimeTrackerCardsProps) {
-  const [isEditingStartTime, setIsEditingStartTime] = useState(false);
-  const [isEditingDuration, setIsEditingDuration] = useState(false);
-  const [isAddingBreak, setIsAddingBreak] = useState(false);
+  const [startTimeOpen, setIsEditingStartTime] = useState(false);
+  const [durationOpen, setIsEditingDuration] = useState(false);
+  const [breakOpen, setIsAddingBreak] = useState(false);
+  const isEditingStartTime = startTimeOpen && !isSynced;
+  const isEditingDuration = durationOpen && !isSynced;
+  const isAddingBreak = breakOpen && !isSynced;
   const [manualBreakMinutes, setManualBreakMinutes] = useState("");
   const [tempHours, setTempHours] = useState(fullDayHours);
   const [tempMinutes, setTempMinutes] = useState(fullDayMinutes);
@@ -216,14 +222,16 @@ export function TimeTrackerCards({
                   <span className="flex h-2 w-2 rounded-full bg-green-500 animate-pulse" />
                   Session Info
                 </span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6 text-muted-foreground hover:text-foreground"
-                  onClick={startEditingDuration}
-                >
-                  <Icons.Settings className="h-4 w-4" />
-                </Button>
+                {!isSynced && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                    onClick={startEditingDuration}
+                  >
+                    <Icons.Settings className="h-4 w-4" />
+                  </Button>
+                )}
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col flex-grow justify-center items-center py-4 relative lg:short:static lg:short:py-3">
@@ -232,8 +240,8 @@ export function TimeTrackerCards({
                 className={`flex flex-col items-center space-y-6 w-full lg:short:space-y-4 transition-opacity duration-200 ${isEditingDuration ? "opacity-0 pointer-events-none" : "opacity-100"}`}
               >
                 <div
-                  className="text-center group relative cursor-pointer"
-                  onClick={() => !isEditingStartTime && setIsEditingStartTime(true)}
+                  className={`text-center group relative ${isSynced ? "" : "cursor-pointer"}`}
+                  onClick={() => !isSynced && !isEditingStartTime && setIsEditingStartTime(true)}
                 >
                   <Label className="text-muted-foreground text-xs uppercase tracking-widest font-semibold mb-1 block">
                     Punched In At
@@ -264,7 +272,7 @@ export function TimeTrackerCards({
                             })
                           : "--:--"}
                       </p>
-                      <Icons.Pencil className="h-4 w-4 text-muted-foreground" />
+                      {!isSynced && <Icons.Pencil className="h-4 w-4 text-muted-foreground" />}
                     </div>
                   )}
                 </div>
@@ -353,21 +361,23 @@ export function TimeTrackerCards({
                   />
                   Break Tracker
                 </span>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-10 w-10 text-muted-foreground hover:text-foreground lg:short:h-6 lg:short:w-6 [&_svg]:size-5"
-                      onClick={() => setIsAddingBreak(!isAddingBreak)}
-                    >
-                      <Icons.Pencil />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p>Manage Break</p>
-                  </TooltipContent>
-                </Tooltip>
+                {!isSynced && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10 text-muted-foreground hover:text-foreground lg:short:h-6 lg:short:w-6 [&_svg]:size-5"
+                        onClick={() => setIsAddingBreak(!isAddingBreak)}
+                      >
+                        <Icons.Pencil />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p>Manage Break</p>
+                    </TooltipContent>
+                  </Tooltip>
+                )}
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col flex-grow justify-center items-center py-6 relative lg:short:static lg:short:py-3">
@@ -382,14 +392,20 @@ export function TimeTrackerCards({
                 >
                   {formatTime(totalBreakMs)}
                 </div>
-                <Button
-                  variant={isOnBreak ? "destructive" : "secondary"}
-                  className={`w-full max-w-[200px] font-semibold transition-all shadow-sm ${isOnBreak ? "hover:bg-red-600" : "hover:bg-secondary/80"}`}
-                  onClick={onToggleBreak}
-                  size="lg"
-                >
-                  {isOnBreak ? "End Break" : "Start Break"}
-                </Button>
+                {isSynced ? (
+                  <p className="flex h-11 items-center text-center text-sm text-muted-foreground">
+                    {isOnBreak ? "You're punched out" : "Breaks come from your punches"}
+                  </p>
+                ) : (
+                  <Button
+                    variant={isOnBreak ? "destructive" : "secondary"}
+                    className={`w-full max-w-[200px] font-semibold transition-all shadow-sm ${isOnBreak ? "hover:bg-red-600" : "hover:bg-secondary/80"}`}
+                    onClick={onToggleBreak}
+                    size="lg"
+                  >
+                    {isOnBreak ? "End Break" : "Start Break"}
+                  </Button>
+                )}
               </div>
 
               {/* Manual Break Overlay - Absolute */}

@@ -40,6 +40,9 @@ next-env.d.ts
 .genkit/*
 .env*
 
+# built browser extension (contains the real site addresses)
+/extension/dist
+
 # firebase
 firebase-debug.log
 firestore-debug.log
