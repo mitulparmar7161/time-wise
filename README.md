@@ -80,10 +80,14 @@ Raise `VERSION` in `extension/package.mjs` when you change the extension.
 
 ## Team Board (optional)
 
-People who join see each other's name, status, finish time and sand colours. Statuses are deleted at the end of each day. The board needs an Upstash Redis database. Adding one from the Vercel project's **Storage** tab sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
+Anyone can create a team and send its invite link. People in a team see each other's name, status, finish time and sand colours. Statuses are deleted at the end of each day.
 
-- With attendance sync connected, people are added automatically and see a notice with a **Leave** button. Leaving is remembered on every device.
-- To invite people on the manual tracker, set `TEAM_BOARD_CODE` to a random code of at least 12 characters. Everyone on the board then has a **Copy invite link** button. Whoever opens the link enters their name and joins. Changing the code turns off old links, and people who already joined stay on the board.
+Teams are saved in an Upstash Redis database, and that's all the setup there is. Adding one from the Vercel project's **Storage** tab sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
+
+- Whoever opens an invite link enters their name and joins. Nobody needs an account, and one person can be in up to 10 teams.
+- The person who created a team can remove people and make a new invite link, which turns off the old one. If they leave, whoever joined first after them takes over.
+- With attendance sync connected, people are added automatically to a team called **Everyone on sync** and see a notice with a **Leave** button. Leaving is remembered on every device.
+- People who don't open TimeWise for 30 days are taken off their teams. Teams nobody opens for 90 days are deleted.
 
 Remove the `KV_` variables to turn the board off.
 

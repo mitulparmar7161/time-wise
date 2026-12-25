@@ -20,6 +20,7 @@ import {
   PerspectiveCamera,
   Plane,
   PMREMGenerator,
+  PointLight,
   Raycaster,
   Scene,
   ShaderMaterial,
@@ -74,8 +75,13 @@ const LABEL = { radius: PEDESTAL.radius, size: 0.145, depth: 0.02, spacing: 0.12
 const SCALE = 0.89;
 const PICTURE_HEIGHT = -PICTURE.bottom * SCALE;
 const GRAIN = 0.0085;
-/** The picture stands at a slight angle, and leans towards the pointer. */
-const VIEW = { turn: -0.2, turnBy: 0.34, tilt: 0.1 };
+/** The picture stands at a slight angle. */
+const TURN = -0.2;
+/** A light in the colour of the sand that follows the pointer. It never moves the picture. */
+const LAMP = { height: 0.95, reach: 3, follow: 9, fade: 6 };
+/** The other lights, and how much they dim while the lamp is on. */
+const SUN = { power: 2.1, dim: 0.2 };
+const SKY = { power: 1.5, dim: 0.2 };
 /** What has to fit in the space on the page, in scene units. */
 const FRAME = { width: 3.2, height: 4.02, center: new Vector3(0, 0.67, 0) };
 const DISTANCE = 8.5;
@@ -192,9 +198,11 @@ export function startStage(
     .multiplyScalar(DISTANCE)
     .add(FRAME.center);
   camera.lookAt(FRAME.center);
-  const sun = new DirectionalLight(0xffffff, 2.1);
+  const sun = new DirectionalLight(0xffffff, SUN.power);
   sun.position.set(-3, 5, 6);
-  scene.add(sun, new HemisphereLight(0xffffff, 0x999999, 1.5));
+  const lamp = new PointLight(0xffffff, 0, LAMP.reach);
+  const sky = new HemisphereLight(0xffffff, 0x999999, SKY.power);
+  scene.add(sun, sky, lamp);
 
   const environment = new PMREMGenerator(renderer);
   const reflections = environment.fromScene(new RoomEnvironment(), 0.04);
@@ -230,10 +238,9 @@ export function startStage(
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.006;
   shadow.scale.set(1.36, 0.62, 1);
-  shadow.rotation.z = VIEW.turn;
+  shadow.rotation.z = TURN;
   scene.add(pedestal, ring, shadow);
 
-  /** Stays put while the picture leans, so the notes beside it do too. */
   const place = new Group();
   place.scale.setScalar(SCALE);
   place.position.y = PICTURE_HEIGHT;
@@ -251,7 +258,7 @@ export function startStage(
       grain: GRAIN,
       reflections: reflections.texture,
     });
-    picture.group.rotation.y = VIEW.turn;
+    picture.group.rotation.y = TURN;
     place.add(picture.group);
     pictureSeed = seed;
     return picture;
@@ -271,9 +278,10 @@ export function startStage(
   let request = 0;
   let last = 0;
   let time = 0;
-  /** Where the picture leans, from -1 to 1. */
-  const lean = new Vector2();
-  const leanTo = new Vector2();
+  const lampTo = new Vector3();
+  let glow = 0;
+  let glowTo = 0;
+  let lampPower = 0; // Dark frames need more light to show it
   let anchorsKey = "";
 
   const applyColors = ({ look, name }: StageState) => {
@@ -285,11 +293,15 @@ export function startStage(
     const isDark = page.getHSL({ h: 0, s: 0, l: 0 }).l < 0.5;
     if (picture) {
       picture.uniforms.uInk.value.fromArray(raw(style.color));
-      picture.setName(name, picture.setLook(look, isDark), style.fontFamily);
+      const { text, glow: power } = picture.setLook(look, isDark);
+      picture.setName(name, text, style.fontFamily);
+      lampPower = power;
     }
     ringMaterial.color.setStyle(style.borderTopColor);
     lineMaterial.color.copy(ringMaterial.color).lerp(page, 0.3);
     labelMaterial.color.copy(ink).lerp(page, 0.15);
+    lamp.color.set(look.color);
+    lamp.color.multiplyScalar(1 / Math.max(lamp.color.r, lamp.color.g, lamp.color.b, 0.05));
     textMaterial.color.copy(ink);
     textSideMaterial.color.copy(ink).lerp(page, isDark ? 0.72 : 0.2);
     stoneMaterial.color.copy(page).lerp(ink, isDark ? 0.022 : 0.16);
@@ -369,11 +381,11 @@ export function startStage(
     if (document.hidden) return;
     const state = getState();
     const isNew = !picture || state.seed !== pictureSeed;
-    const { world, group, drops, uniforms, refresh, measureFloors } =
+    const { world, drops, uniforms, refresh, measureFloors } =
       picture && !isNew ? picture : showPicture(state.seed, state.progress);
-    const isLeaning = lean.distanceTo(leanTo) > 0.002;
+    const isLampMoving = lamp.position.distanceTo(lampTo) > 0.01 || Math.abs(glow - glowTo) > 0.01;
     const wasMoving = !world.isAsleep;
-    const isCalm = !wasMoving && !isLeaning;
+    const isCalm = !wasMoving && !isLampMoving;
     if (now - last < (isCalm ? CALM_FRAME_MS : FRAME_MS)) return wake();
     const elapsed = Math.min(0.05, (now - last) / 1000);
     last = now;
@@ -383,9 +395,11 @@ export function startStage(
     if (wasMoving || !world.isAsleep) refresh();
     if (wasMoving && world.angle === 0) measureFloors();
 
-    if (isLeaning) lean.lerp(leanTo, Math.min(1, elapsed * 7));
-    else lean.copy(leanTo);
-    group.rotation.set(-lean.y * VIEW.tilt, VIEW.turn + lean.x * VIEW.turnBy, 0);
+    lamp.position.lerp(lampTo, isLampMoving ? Math.min(1, elapsed * LAMP.follow) : 1);
+    glow = isLampMoving ? glow + (glowTo - glow) * Math.min(1, elapsed * LAMP.fade) : glowTo;
+    lamp.intensity = glow * lampPower;
+    sun.intensity = SUN.power * (1 - SUN.dim * glow);
+    sky.intensity = SKY.power * (1 - SKY.dim * glow);
 
     // The thin streams stop on a break, after the day is done, and while it's being played with
     const isRunning = !state.isPaused && !state.isPreview && state.progress < 0.999 && !isStill();
@@ -393,25 +407,24 @@ export function startStage(
     if (isRunning) uniforms.uTime.value = time += elapsed;
 
     draw();
-    if (isRunning || !world.isAsleep || isLeaning) wake();
+    if (isRunning || !world.isAsleep || isLampMoving) wake();
   };
 
   function wake() {
     request ||= requestAnimationFrame(frame);
   }
 
-  /** A point in the window, measured on the glass. */
+  /** Where a point in the window is in the scene, this far in front of the glass. */
   const caster = new Raycaster();
-  const locateOnGlass = (clientX: number, clientY: number) => {
+  const locate = (clientX: number, clientY: number, height: number) => {
     const box = canvas.getBoundingClientRect();
     const at = new Vector2(
       ((clientX - box.left) / box.width) * 2 - 1,
       1 - ((clientY - box.top) / box.height) * 2
     );
     caster.setFromCamera(at, camera);
-    const plane = new Plane(new Vector3(0, 0, 1), 0);
-    const hit = caster.ray.intersectPlane(plane, new Vector3());
-    return hit ? place.worldToLocal(hit) : new Vector3();
+    const plane = new Plane(new Vector3(0, 0, 1), -height);
+    return caster.ray.intersectPlane(plane, new Vector3()) ?? new Vector3();
   };
 
   const resize = new ResizeObserver(wake);
@@ -422,7 +435,9 @@ export function startStage(
 
   return {
     wake,
-    locateOnGlass,
+    /** A point in the window, measured on the glass. */
+    locateOnGlass: (clientX: number, clientY: number) =>
+      place.worldToLocal(locate(clientX, clientY, 0)),
     /** Turns the ring to an angle, or lets go of it. */
     hold: (angle: number | null) => {
       picture?.world.hold(angle);
@@ -440,10 +455,12 @@ export function startStage(
       picture?.world.touch(at);
       wake();
     },
-    /** Leans the picture towards a point, from -1 to 1 both ways. */
-    leanTowards: (x: number, y: number) => {
+    /** Shines a light where the pointer is in the window, or puts it out. */
+    shine: (at: { x: number; y: number } | null) => {
       if (isStill()) return;
-      leanTo.set(x, y);
+      glowTo = at ? 1 : 0;
+      if (at) lampTo.copy(locate(at.x, at.y, LAMP.height));
+      if (glow < 0.01) lamp.position.copy(lampTo); // Comes on where the pointer is
       wake();
     },
     stop: () => {

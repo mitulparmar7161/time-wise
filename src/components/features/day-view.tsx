@@ -89,14 +89,18 @@ export function DayView(props: DayViewProps) {
   const [readingId, setReadingId] = useState("finish");
   const [plannedBreak, setPlannedBreak] = useState(0);
   const pictureRef = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
 
   const isRunning = isValid && completionTime && arrivalTime;
   const now = currentTime.getTime();
   const start = arrivalTime?.getTime() ?? now;
   const breaks = getBreaks(logs, now);
 
-  // Everything in the middle shows the moment being looked at, which is normally now
+  const end = Math.max(completionTime?.getTime() ?? 0, now, start + 60_000);
+
+  // Everything in the middle shows the moment picked on the timeline, which is normally now.
+  // Changing the day's times can leave that moment outside the day.
+  const preview = picked !== null && picked >= start && picked <= end ? picked : null;
   const moment = preview ?? now;
   const workdayMs = workdayMinutes * 60_000;
   const worked = workedAt(moment, { start, now, breaks, workDoneMs });
@@ -104,7 +108,6 @@ export function DayView(props: DayViewProps) {
   const isPaused =
     preview === null ? isOnBreak : breaks.some((b) => preview > b.start && preview < b.end);
   const difference = formatDuration(Math.abs(workdayMs - worked));
-  const end = Math.max(completionTime?.getTime() ?? 0, now, start + 60_000);
 
   const readings: Reading[] = !isRunning
     ? []
@@ -276,10 +279,10 @@ export function DayView(props: DayViewProps) {
             preview={preview}
             previewText={
               preview !== null && preview > now
-                ? `${formatDuration(worked)} worked if you don't stop`
+                ? `${formatDuration(worked)} worked by then`
                 : `${isPaused ? "on a break" : "working"}, ${formatDuration(worked)} done`
             }
-            onPreview={setPreview}
+            onPreview={setPicked}
           />
         )}
       </div>

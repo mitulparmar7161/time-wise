@@ -37,9 +37,9 @@ const LAYERS = [-0.07, 0, 0.07];
 const DROPS = 42;
 
 const FRAMES = {
-  black: { color: "#151517", text: "#ffffff", roughness: 0.36, reflection: 0.5 },
-  white: { color: "#c9cacd", text: "#1d1d20", roughness: 0.5, reflection: 0.3 },
-  oak: { color: "#a8763c", text: "#2b1a08", roughness: 0.62, reflection: 0.3 },
+  black: { color: "#151517", text: "#ffffff", roughness: 0.36, reflection: 0.5, glow: 11 },
+  white: { color: "#c9cacd", text: "#1d1d20", roughness: 0.5, reflection: 0.3, glow: 3 },
+  oak: { color: "#a8763c", text: "#2b1a08", roughness: 0.62, reflection: 0.3, glow: 5 },
 };
 
 /** Dark, plain and light sand, with a few grains of gold. */
@@ -113,7 +113,7 @@ void main() {
   gl_Position = projectionMatrix * view;
 }`;
 
-/** Clear, with a soft band of light across it that shifts as the picture turns. */
+/** Clear, with a soft band of light across it. */
 const GLASS_FRAGMENT = `
 varying vec3 vNormal, vView;
 varying vec2 vAt;
@@ -365,7 +365,7 @@ export function createSandPicture({
       frameMaterial.envMapIntensity = isDark && frame === FRAMES.black ? 1.1 : frame.reflection;
       const { r, g, b } = new Color(look.color).convertLinearToSRGB();
       uniforms.uColor.value.set(r, g, b);
-      return frame.text;
+      return frame;
     },
 
     /** Prints the name on the front of the stand. */

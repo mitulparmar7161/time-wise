@@ -154,8 +154,8 @@ export function AttendanceSync({
           <form onSubmit={handleConnect} className="space-y-4 text-sm">
             {hasTeamBoard && (
               <p className="text-muted-foreground">
-                Your name, status and finish time will also show on the team board. You can leave it
-                at any time.
+                Your name, status and finish time will also show on the team board, in a team called
+                Everyone on sync. You can leave it at any time.
               </p>
             )}
             {status === "expired" && (

@@ -13,17 +13,16 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AboutSheet } from "@/components/features/about-sheet";
 import { AttendanceSync } from "@/components/features/attendance-sync";
+import { ComebackDialog } from "@/components/features/comeback-dialog";
 import { DayView } from "@/components/features/day-view";
-import { MewurkFarewellDialog } from "@/components/features/mewurk-farewell-dialog";
 // import { MewurkLogs } from "@/components/features/mewurk-logs";
 import { NavButton } from "@/components/features/nav-button";
+import { TeamBoardButton, TeamBoardNotice, TeamClocks } from "@/components/features/team-board";
 import {
-  TeamBoardButton,
+  isNewInvite,
   TeamBoardDialog,
-  TeamBoardNotice,
-  TeamClocks,
   useInviteCode,
-} from "@/components/features/team-board";
+} from "@/components/features/team-board-dialog";
 import { Tour } from "@/components/features/tour";
 import { WelcomeDialog } from "@/components/features/welcome-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -36,7 +35,9 @@ import { toSession } from "@/lib/attendance";
 import { toBoardUpdate } from "@/lib/team-board";
 const APP_SETTINGS_KEY = "timewiseSettings";
 const APP_SESSION_KEY = "timewiseSession";
-const MEWURK_FAREWELL_KEY = "timewise_seen_mewurk_farewell";
+const COMEBACK_KEY = "timewise_seen_comeback";
+/** How long the popup waits to learn which features are on, so it never turns up late. */
+const COMEBACK_WAIT_MS = 1500;
 const TOUR_KEY = "timewise_seen_tour";
 const TOUR_DELAY_MS = 800;
 
@@ -100,7 +101,12 @@ export default function Home() {
   });
 
   const [isWelcomeDialogOpen, setIsWelcomeDialogOpen] = useState(false);
-  const [isMewurkFarewellOpen, setIsMewurkFarewellOpen] = useState(false);
+  const [isComebackDue, setIsComebackDue] = useState(false);
+  const [hasWaited, setHasWaited] = useState(false);
+  useEffect(() => {
+    const timeout = setTimeout(() => setHasWaited(true), COMEBACK_WAIT_MS);
+    return () => clearTimeout(timeout);
+  }, []);
   const [currentTime, setCurrentTime] = useState(new Date());
 
   // With punches from Resource Management the dashboard shows those. Otherwise it shows the manual
@@ -136,17 +142,19 @@ export default function Home() {
   const [isTeamBoardOpen, setIsTeamBoardOpen] = useState(false);
   const [isTourOpen, setIsTourOpen] = useState(false);
   const invitedCode = useInviteCode();
+  const hasNewInvite =
+    (teamBoard.status === "out" || teamBoard.status === "in") &&
+    isNewInvite(invitedCode, teamBoard);
   useEffect(() => {
-    if (invitedCode && teamBoard.status === "out") setIsTeamBoardOpen(true);
-  }, [invitedCode, teamBoard.status]);
+    if (hasNewInvite) setIsTeamBoardOpen(true);
+  }, [hasNewInvite, invitedCode]);
+
+  const hasTeamBoard = teamBoard.status !== "loading" && teamBoard.status !== "disabled";
+  const isComplete =
+    isClient && teamBoard.status !== "loading" && attendanceSync.status !== "loading";
 
   // The tour starts by itself once, when the page is complete and nothing else is open
-  const isReadyForTour =
-    isClient &&
-    !isMewurkFarewellOpen &&
-    !isTeamBoardOpen &&
-    teamBoard.status !== "loading" &&
-    attendanceSync.status !== "loading";
+  const isReadyForTour = isComplete && !isComebackDue && !isTeamBoardOpen;
   useEffect(() => {
     if (!isReadyForTour || localStorage.getItem(TOUR_KEY)) return;
     const timeout = setTimeout(() => {
@@ -223,16 +231,16 @@ export default function Home() {
       }
     }
 
-    // One-time notice that the Mewurk integration is gone
-    if (!localStorage.getItem(MEWURK_FAREWELL_KEY)) {
-      setIsMewurkFarewellOpen(true);
+    // One-time notice about the new version
+    if (!localStorage.getItem(COMEBACK_KEY)) {
+      setIsComebackDue(true);
     }
   }, []); // Run once on mount
 
-  const handleMewurkFarewellChange = (open: boolean) => {
-    setIsMewurkFarewellOpen(open);
+  const handleComebackChange = (open: boolean) => {
+    setIsComebackDue(open);
     if (!open) {
-      localStorage.setItem(MEWURK_FAREWELL_KEY, "true");
+      localStorage.setItem(COMEBACK_KEY, "true");
     }
   };
 
@@ -545,14 +553,19 @@ export default function Home() {
   return (
     <div className="relative isolate flex min-h-dvh w-full flex-col overflow-x-clip px-4 pb-3 pt-2 sm:px-7 sm:pt-3">
       <WelcomeDialog open={isWelcomeDialogOpen} onOpenChange={setIsWelcomeDialogOpen} />
-      <MewurkFarewellDialog open={isMewurkFarewellOpen} onOpenChange={handleMewurkFarewellChange} />
+      <ComebackDialog
+        open={isComebackDue && (isComplete || hasWaited)}
+        onOpenChange={handleComebackChange}
+        hasTeamBoard={hasTeamBoard}
+        hasSync={attendanceSync.status !== "disabled"}
+      />
 
       <TeamBoardDialog
         board={teamBoard}
         now={currentTime}
         isSyncLinked={isSyncLinked}
-        invitedCode={invitedCode}
-        open={isTeamBoardOpen && !isMewurkFarewellOpen}
+        invitedCode={hasNewInvite ? invitedCode : ""}
+        open={isTeamBoardOpen && !isComebackDue}
         onOpenChange={setIsTeamBoardOpen}
       />
 
@@ -562,10 +575,7 @@ export default function Home() {
         <h1 className="font-mono text-[0.8rem]">TimeWise</h1>
         <div className="flex items-center gap-3 sm:gap-5">
           <TeamBoardButton board={teamBoard} onClick={() => setIsTeamBoardOpen(true)} />
-          <AttendanceSync
-            sync={attendanceSync}
-            hasTeamBoard={teamBoard.status !== "loading" && teamBoard.status !== "disabled"}
-          />
+          <AttendanceSync sync={attendanceSync} hasTeamBoard={hasTeamBoard} />
           <ThemeToggle />
           <NavButton
             aria-label="Guide"

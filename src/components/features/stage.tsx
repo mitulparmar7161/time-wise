@@ -102,14 +102,8 @@ export function Stage({
     [step, isPaused, state.isPreview, text, label, name, seed, look, resolvedTheme]
   );
 
-  const leanTowards = (event: PointerEvent) => {
-    // Not while a button is down, so the picture stays put under the pointer
-    if (event.pointerType !== "mouse" || event.buttons || !spaceRef.current) return;
-    const { left: x, top: y, width, height } = spaceRef.current.getBoundingClientRect();
-    stage.current?.leanTowards(
-      ((event.clientX - x) / width) * 2 - 1,
-      1 - ((event.clientY - y) / height) * 2
-    );
+  const shine = (event: PointerEvent) => {
+    if (event.pointerType === "mouse") stage.current?.shine({ x: event.clientX, y: event.clientY });
   };
 
   return (
@@ -122,8 +116,8 @@ export function Stage({
           isReady && reading && "cursor-pointer"
         )}
         onClick={selectNext}
-        onPointerMove={leanTowards}
-        onPointerLeave={() => stage.current?.leanTowards(0, 0)}
+        onPointerMove={shine}
+        onPointerLeave={() => stage.current?.shine(null)}
       >
         <canvas
           ref={canvasRef}

@@ -18,6 +18,14 @@ export interface BoardMember {
   update: (BoardUpdate & { updatedAt: string }) | null;
 }
 
+export interface BoardTeam {
+  id: string;
+  name: string;
+}
+
+/** People with attendance sync are added to this one. It has no owner and no invite link. */
+export const EVERYONE: BoardTeam = { id: "everyone", name: "Everyone on sync" };
+
 export type BoardState = "working" | "break" | "done" | "none";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -90,6 +98,17 @@ export function describeUpdate(
     doneBy: new Date(doneBy),
     isStale,
   };
+}
+
+const TEAM_ID_LENGTH = 12;
+
+/** An invite code is a team's id followed by its secret. Also finds the code in a pasted link. */
+export function parseInviteCode(input: unknown): { teamId: string; secret: string } | null {
+  const text = String(input ?? "").slice(0, 500);
+  const code = /(?<![0-9a-z])[0-9a-f]{32}(?![0-9a-z])/i.exec(text)?.[0].toLowerCase();
+  return code
+    ? { teamId: code.slice(0, TEAM_ID_LENGTH), secret: code.slice(TEAM_ID_LENGTH) }
+    : null;
 }
 
 export const cleanName = (input: unknown) =>

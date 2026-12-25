@@ -39,6 +39,7 @@ import {
   Trash2 as Trash,
   User,
   Users,
+  X,
 } from "lucide-react";
 
 export const Icons = {
@@ -73,6 +74,7 @@ export const Icons = {
   Ghost,
   User,
   Users,
+  X,
   Calendar,
   MapPin,
   Building,

@@ -15,7 +15,7 @@ interface TourCard {
 
 const TEAM = {
   title: "Your team",
-  text: "See who's working, who's on a break and when everyone finishes. Team board has the full list and the invite link.",
+  text: "See who's working, who's on a break and when everyone finishes. Team board has the full list, the invite link and your other teams.",
 };
 
 /** For each step, the first card whose target is on the page is shown. Steps without one are left out. */
@@ -57,7 +57,7 @@ const STEPS: TourCard[][] = [
     {
       target: "timeline",
       title: "Look back or ahead",
-      text: "Move along this line to see any moment of your day, even later on. Leave it and you're back to now.",
+      text: "Click or drag along this line to see any moment of your day, even later on. Back to now takes you back.",
     },
   ],
   [
@@ -65,8 +65,8 @@ const STEPS: TourCard[][] = [
     { target: "team-board", ...TEAM },
     {
       target: "team-join",
-      title: "Join your team",
-      text: "Share when you finish and see when others do. Open the invite link a teammate sent you, or start from here.",
+      title: "Make your own team",
+      text: "Create a team and send the invite link, or open the link a teammate sent you. Then you see when everyone finishes.",
     },
   ],
   [

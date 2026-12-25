@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
 
 const LABEL_WIDTH = 116;
 const END_WIDTH = 88;
+const BACK_WIDTH = 104;
+/** Letting go this close to now, in pixels, means now. */
+const SNAP = 8;
 
 const time = (value: number) => format(value, "h:mm a");
 
@@ -37,7 +40,7 @@ function Stop({
   );
 }
 
-/** Today from punch in to finish, drawn to scale. Point at it or drag along it to see any moment. */
+/** Today from punch in to finish, drawn to scale. Click it or drag along it to see any moment. */
 export function DayTimeline({
   start,
   end,
@@ -61,6 +64,7 @@ export function DayTimeline({
   onPreview: (time: number | null) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const sliderRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
     if (!trackRef.current) return;
@@ -68,6 +72,15 @@ export function DayTimeline({
     observer.observe(trackRef.current);
     return () => observer.disconnect();
   }, []);
+
+  // Someone who comes back to the page later should see now, not a moment they once picked
+  const isLooking = preview !== null;
+  useEffect(() => {
+    if (!isLooking) return;
+    const handleVisibility = () => document.hidden && onPreview(null);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, [isLooking, onPreview]);
 
   const share = (value: number) => Math.min(1, Math.max(0, (value - start) / (end - start)));
   const at = (value: number) => `${share(value) * 100}%`;
@@ -86,13 +99,22 @@ export function DayTimeline({
   const shown = preview ?? now;
   const text = preview === null ? `Now, ${time(now)}` : `${time(preview)}: ${previewText}`;
   // Keeps the label on the page near both ends
-  const half = Math.min(width / 2, text.length * 3.9 + 4);
+  const half = Math.min(width / 2, text.length * 3.9 + 4 + (isLooking ? BACK_WIDTH / 2 : 0));
   const labelLeft = Math.min(Math.max(share(shown) * width, half), width - half);
 
-  const handlePointer = (event: PointerEvent<HTMLDivElement>) => {
+  const pick = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const position = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-    onPreview(start + position * (end - start));
+    const isNow = Math.abs(position - share(now)) * box.width < SNAP;
+    onPreview(isNow ? null : start + position * (end - start));
+  };
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId); // Keeps dragging outside the line
+    pick(event);
+  };
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event);
   };
   const handleKey = (event: KeyboardEvent) => {
     const step = event.shiftKey ? 30 : 5;
@@ -117,15 +139,30 @@ export function DayTimeline({
     >
       <p
         className={cn(
-          "relative w-max max-w-full truncate font-medium text-foreground",
+          "pointer-events-none relative z-20 flex w-max max-w-full gap-2 font-medium text-foreground",
           width ? "-translate-x-1/2" : "invisible"
         )}
         style={{ left: labelLeft }}
       >
-        {text}
+        <span className="truncate">{text}</span>
+        {isLooking && (
+          <button
+            type="button"
+            aria-label="Back to now"
+            onClick={() => {
+              onPreview(null);
+              sliderRef.current?.focus();
+            }}
+            className="pointer-events-auto shrink-0 rounded text-sand underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="max-sm:hidden">Back to now</span>
+            <span className="sm:hidden">Now</span>
+          </button>
+        )}
       </p>
 
       <div
+        ref={sliderRef}
         role="slider"
         tabIndex={0}
         aria-label="Look at a moment of the day"
@@ -133,12 +170,11 @@ export function DayTimeline({
         aria-valuemax={end}
         aria-valuenow={Math.round(shown)}
         aria-valuetext={text}
-        className="-my-1 cursor-ew-resize touch-pan-y rounded py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onPointerDown={handlePointer}
-        onPointerMove={handlePointer}
-        onPointerLeave={() => onPreview(null)}
+        // Reacts a little above, below and beyond the line too, over the labels around it
+        className="group relative z-10 -my-1 cursor-pointer touch-pan-y select-none rounded py-3 outline-none before:absolute before:-inset-x-3 before:-bottom-5 before:-top-4 active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
         onPointerCancel={() => onPreview(null)}
-        onBlur={() => onPreview(null)}
         onKeyDown={handleKey}
       >
         <div ref={trackRef} className="relative h-3">
@@ -160,14 +196,14 @@ export function DayTimeline({
           ))}
           <div
             className={cn(
-              "absolute top-0 h-3 w-3 -translate-x-1/2 rounded-full border-2 border-foreground",
+              "absolute top-0 h-3 w-3 -translate-x-1/2 rounded-full border-2 border-foreground ring-sand/30 group-hover:ring-4",
               isOnBreak ? "bg-background" : "bg-foreground"
             )}
             style={{ left: at(now) }}
           />
-          {preview !== null && (
+          {isLooking && (
             <div
-              className="absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded bg-sand"
+              className="absolute -top-0.5 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-background bg-sand ring-sand/30 group-hover:ring-4 group-active:ring-4"
               style={{ left: at(preview) }}
             />
           )}
