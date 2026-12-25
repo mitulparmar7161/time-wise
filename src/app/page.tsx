@@ -17,11 +17,13 @@ import { ComebackDialog } from "@/components/features/comeback-dialog";
 import { DayView } from "@/components/features/day-view";
 // import { MewurkLogs } from "@/components/features/mewurk-logs";
 import { NavButton } from "@/components/features/nav-button";
-import { TeamBoardButton, TeamBoardNotice, TeamClocks } from "@/components/features/team-board";
+import { SetupCard } from "@/components/features/setup-card";
+import { getTeammates, TeamBoardButton, TeamClocks } from "@/components/features/team-board";
 import {
+  AddKind,
   isNewInvite,
   TeamBoardDialog,
-  useInviteCode,
+  useInvite,
 } from "@/components/features/team-board-dialog";
 import { Tour } from "@/components/features/tour";
 import { WelcomeDialog } from "@/components/features/welcome-dialog";
@@ -141,20 +143,30 @@ export default function Home() {
   );
   const [isTeamBoardOpen, setIsTeamBoardOpen] = useState(false);
   const [isTourOpen, setIsTourOpen] = useState(false);
-  const invitedCode = useInviteCode();
+  const [isSyncOpen, setIsSyncOpen] = useState(false);
+  const [addKind, setAddKind] = useState<AddKind>("create");
+  const openTeamBoard = (kind: AddKind = "create") => {
+    setAddKind(kind);
+    setIsTeamBoardOpen(true);
+  };
+  /** The teammate whose sand clock is in front, or null for your own. */
+  const [viewedKey, setViewedKey] = useState<string | null>(null);
+  const teammates = getTeammates(teamBoard, currentTime);
+  const viewed = teammates.find(({ key }) => key === viewedKey) ?? null;
+  const invite = useInvite();
   const hasNewInvite =
     (teamBoard.status === "out" || teamBoard.status === "in") &&
-    isNewInvite(invitedCode, teamBoard);
+    isNewInvite(invite.code, teamBoard);
   useEffect(() => {
     if (hasNewInvite) setIsTeamBoardOpen(true);
-  }, [hasNewInvite, invitedCode]);
+  }, [hasNewInvite, invite]);
 
   const hasTeamBoard = teamBoard.status !== "loading" && teamBoard.status !== "disabled";
   const isComplete =
     isClient && teamBoard.status !== "loading" && attendanceSync.status !== "loading";
 
   // The tour starts by itself once, when the page is complete and nothing else is open
-  const isReadyForTour = isComplete && !isComebackDue && !isTeamBoardOpen;
+  const isReadyForTour = isComplete && !isComebackDue && !isTeamBoardOpen && !isSyncOpen;
   useEffect(() => {
     if (!isReadyForTour || localStorage.getItem(TOUR_KEY)) return;
     const timeout = setTimeout(() => {
@@ -564,18 +576,23 @@ export default function Home() {
         board={teamBoard}
         now={currentTime}
         isSyncLinked={isSyncLinked}
-        invitedCode={hasNewInvite ? invitedCode : ""}
+        invite={hasNewInvite ? invite : { ...invite, code: "" }}
+        startWith={addKind}
         open={isTeamBoardOpen && !isComebackDue}
         onOpenChange={setIsTeamBoardOpen}
       />
 
       <Tour open={isTourOpen} onOpenChange={handleTourChange} />
 
-      <header className="flex w-full flex-none items-center justify-between gap-3">
+      <header className="flex w-full flex-none items-center justify-between gap-2 sm:gap-3">
         <h1 className="font-mono text-[0.8rem]">TimeWise</h1>
-        <div className="flex items-center gap-3 sm:gap-5">
-          <TeamBoardButton board={teamBoard} onClick={() => setIsTeamBoardOpen(true)} />
-          <AttendanceSync sync={attendanceSync} hasTeamBoard={hasTeamBoard} />
+        <div className="flex items-center gap-2 min-[360px]:gap-3 sm:gap-5">
+          <TeamBoardButton board={teamBoard} onClick={() => openTeamBoard()} />
+          <AttendanceSync
+            sync={attendanceSync}
+            open={isSyncOpen && !isComebackDue}
+            onOpenChange={setIsSyncOpen}
+          />
           <ThemeToggle />
           <NavButton
             aria-label="Guide"
@@ -618,6 +635,9 @@ export default function Home() {
           look={teamBoard.look}
           onLookChange={teamBoard.setLook}
           isLookShared={teamBoard.status === "in"}
+          teammates={teammates}
+          viewed={viewed}
+          onView={setViewedKey}
           isWorkDayOver={isWorkDayOver}
           isValid={isDurationValid}
           completionTime={completionTime}
@@ -653,9 +673,20 @@ export default function Home() {
           }}
           onAddManualBreak={handleAddManualBreak}
         >
-          <TeamClocks board={teamBoard} now={currentTime} onOpen={() => setIsTeamBoardOpen(true)} />
+          <SetupCard
+            syncStatus={attendanceSync.status}
+            board={teamBoard}
+            onConnect={() => setIsSyncOpen(true)}
+            onAddTeam={openTeamBoard}
+          />
+          <TeamClocks
+            board={teamBoard}
+            teammates={teammates}
+            viewedKey={viewed?.key ?? null}
+            onView={setViewedKey}
+            onOpen={() => openTeamBoard()}
+          />
         </DayView>
-        <TeamBoardNotice board={teamBoard} />
         {/* </TabsContent>
 
           <TabsContent
@@ -667,27 +698,24 @@ export default function Home() {
         </Tabs> */}
       </main>
 
-      <footer className="w-full flex-none pt-3">
-        <p className="text-xs text-muted-foreground">
-          Built by{" "}
+      <footer className="w-full flex-none pt-3 lg:short:pt-2 lg:cramped:pt-1">
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <a
             href="https://www.linkedin.com/in/mitulparmar11/"
             target="_blank"
             rel="noopener noreferrer"
-            className="underline-offset-4 hover:text-foreground hover:underline"
+            className="rounded-full bg-sand px-4 py-1.5 text-sm font-semibold leading-none text-black lg:cramped:py-1 underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
-            Mitul Parmar
-          </a>{" "}
-          (
+            Built by Mitul Parmar
+          </a>
           <a
             href="https://github.com/mitulparmar7161/time-wise.git"
             target="_blank"
             rel="noopener noreferrer"
             className="underline-offset-4 hover:text-foreground hover:underline"
           >
-            open source
+            Open source on GitHub
           </a>
-          )
         </p>
       </footer>
     </div>

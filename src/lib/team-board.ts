@@ -23,8 +23,8 @@ export interface BoardTeam {
   name: string;
 }
 
-/** People with attendance sync are added to this one. It has no owner and no invite link. */
-export const EVERYONE: BoardTeam = { id: "everyone", name: "Everyone on sync" };
+/** Open to anyone with attendance sync who chooses to join. It has no owner and no invite link. */
+export const EVERYONE: BoardTeam = { id: "synced", name: "Everyone on sync" };
 
 export type BoardState = "working" | "break" | "done" | "none";
 

@@ -12,6 +12,9 @@ const siteUrl = () => process.env.RESOURCE_MANAGEMENT_SITE_URL?.trim() || null;
 /** True when people can download the browser extension here. */
 export const isExtensionAvailable = () => isResourceManagementEnabled() && siteUrl() !== null;
 
+/** Where people sign in for the extension, or null when it isn't offered here. */
+export const getSignInUrl = () => (isExtensionAvailable() ? toOrigins(siteUrl() ?? "")[0] : null);
+
 /** The extension as a zip, set up for this TimeWise. */
 export async function zipExtension(timewiseOrigin: string) {
   const resourceManagement = toOrigins(siteUrl() ?? "");

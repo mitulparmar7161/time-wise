@@ -105,86 +105,32 @@
     --frame-text: #2f1e0c;
   }
 
-  /* Whole people only, as many as fit in what's left under the heading (1.75rem with its padding) */
+  /* Whole rows only, as many as fit in what's left under the heading (1.75rem with its padding) */
   .clock-rows {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(5.75rem, 1fr));
-    grid-auto-rows: 7.375rem;
+    grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr));
+    grid-auto-rows: 3.25rem;
+    column-gap: 0.5rem;
+    margin-inline: -0.375rem;
     overflow: hidden;
-  }
-
-  .clock-row {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.25rem;
-    text-align: center;
-  }
-
-  .clock-art {
-    width: 4.375rem;
-  }
-
-  /* It's on the stand when that's big enough to read */
-  .clock-name {
-    display: none;
-  }
-
-  .clock-time {
-    justify-content: center;
   }
 
   @media (min-width: 768px) {
     .clock-rows {
-      max-height: 7.375rem;
+      max-height: 6.5rem;
     }
   }
 
   @media (min-width: 1024px) {
     .clock-rows {
-      max-height: round(down, 100cqh - 1.75rem, 7.375rem);
+      max-height: round(down, 100cqh - 1.75rem, 3.25rem);
     }
 
-    /* Larger where at least two rows of them fit */
-    @container (min-height: 20rem) {
+    /* Roomier where at least four rows of them fit */
+    @container (min-height: 17rem) {
       .clock-rows {
-        grid-auto-rows: 9rem;
-        max-height: round(down, 100cqh - 1.75rem, 9rem);
-      }
-
-      .clock-art {
-        width: 5.75rem;
-      }
-    }
-
-    @container (max-height: 9.115rem) {
-      .clock-rows {
-        grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr));
-        grid-auto-rows: 3.5rem;
-        column-gap: 0.75rem;
-        max-height: round(down, 100cqh - 1.75rem, 3.5rem);
-      }
-
-      .clock-row {
-        flex-direction: row;
-        gap: 0.5rem;
-        text-align: left;
-      }
-
-      .clock-art {
-        width: 2.8rem;
-      }
-
-      .clock-art p {
-        display: none;
-      }
-
-      .clock-name {
-        display: block;
-      }
-
-      .clock-time {
-        justify-content: flex-start;
+        grid-auto-rows: 3.75rem;
+        max-height: round(down, 100cqh - 1.75rem, 3.75rem);
       }
     }
   }
