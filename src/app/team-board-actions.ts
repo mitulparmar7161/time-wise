@@ -6,7 +6,7 @@ import { cookies, headers } from "next/headers";
 
 import { parseLook, SandLook } from "@/lib/sand-look";
 import { BoardTeam, BoardUpdate, cleanName, EVERYONE, parseBoardUpdate } from "@/lib/team-board";
-import { createPass, isBoardStoreEnabled, readPass } from "@/services/board-store";
+import { createPass, isBoardStoreEnabled, PASS_COOKIE, readPass } from "@/services/board-store";
 import {
   fetchLiveAttendance,
   getSavedCredentials,
@@ -30,7 +30,6 @@ import {
   syncedId,
 } from "@/services/teams";
 
-const PASS_COOKIE = "board_pass";
 // Renewed on the first visit of each day
 const PASS_MAX_AGE_SECONDS = 60 * 60 * 24 * 90;
 

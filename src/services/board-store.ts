@@ -2,6 +2,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 const TIMEOUT_MS = 10_000;
 
+/** Holds the pass that says who this browser belongs to. */
+export const PASS_COOKIE = "board_pass";
+
 // Vercel's Upstash integration sets the KV_ names. Upstash's own console uses the others.
 const config = () => {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -30,6 +33,45 @@ export async function runCommands(commands: (string | number)[][]): Promise<unkn
     if (error) throw new Error("A board storage command failed");
     return result;
   });
+}
+
+/**
+ * Calls `onMessage` for everything published on a channel, until it's stopped or the connection
+ * drops. Published messages aren't stored.
+ */
+export async function subscribe(
+  channel: string,
+  {
+    signal,
+    onReady,
+    onMessage,
+  }: { signal: AbortSignal; onReady: () => void; onMessage: (message: string) => void }
+) {
+  const store = config();
+  if (!store) throw new Error("Board storage is not configured");
+
+  const response = await fetch(`${store.url}/subscribe/${channel}`, {
+    headers: { authorization: `Bearer ${store.token}`, accept: "text/event-stream" },
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw new Error(`Board storage returned ${response.status}`);
+  }
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let unfinished = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (unfinished + value).split("\n");
+    unfinished = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.startsWith("data: subscribe,")) onReady();
+      const start = `data: message,${channel},`;
+      if (line.startsWith(start)) onMessage(line.slice(start.length));
+    }
+  }
 }
 
 /** HGETALL comes back as [field, value, ...], or as an object from some clients and proxies. */

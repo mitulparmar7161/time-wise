@@ -89,7 +89,20 @@ Teams are saved in an Upstash Redis database, and that's all the setup there is.
 - Nobody is added to a team without asking. People with attendance sync can choose to join **Everyone on sync**, a team that is open to all of them.
 - People who don't open TimeWise for 30 days are taken off their teams. Teams nobody opens for 90 days are deleted.
 
-Remove the `KV_` variables to turn the board off.
+Remove the `KV_` variables to turn the board off. That turns the chat off too.
+
+### Chat
+
+Every team has a chat for everyone in it, and each two people in it can write to each other. Both have a small game, Stop at 10: stop the falling sand as close to 10 seconds as you can. Messages can have emoji, a picture or a GIF. Everything is deleted after 7 days. Personal chats are only shown to the two people in them, but they aren't encrypted, so whoever manages the database could read them.
+
+**Pictures** are made smaller in the browser before they're sent, which also removes details such as where a photo was taken. GIF files can be up to 2 MB. They're saved in the same database, up to 100 MB for all teams together, so they can't fill it up and stop the board. The limits are in `src/lib/chat.ts` and `src/services/chat-images.ts`.
+
+**GIF search** needs a free key from [GIPHY](https://developers.giphy.com/). Set it as `GIPHY_API_KEY`, and the GIF button appears. A new key allows 100 searches an hour for everyone together. As GIPHY's rules ask, browsers search and load these GIFs directly from GIPHY, so GIPHY sees those requests, and the key is visible to people in a team.
+
+Apart from that, the chat needs no extra settings. It runs over a WebSocket at `/api/chat`:
+
+- On Vercel, the project needs **Fluid compute**, which is on by default for new projects. Browsers connect only while the chat is open, because connected time counts towards the plan's limits.
+- On your computer, `npm run dev` starts `scripts/dev.mjs`, which adds the WebSocket to the Next.js dev server. `next dev` and `next start` on their own don't have it.
 
 ## Contributing
 
