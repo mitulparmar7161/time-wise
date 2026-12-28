@@ -100,11 +100,29 @@ const SUN = { power: 2.1, dim: 0.2 };
 const SKY = { power: 1.5, dim: 0.2 };
 /**
  * Pictures behind the main one: how many at most, how far back, and how large next to it. In
- * pixels: the room for a name under each, its width, and the distance to what's on the page.
+ * pixels: the room for a name under each, its width, and the distance to what's on the page. They
+ * only get smaller than `small` while their pedestals are at least `readable` pixels wide.
  */
-const BEHIND = { most: 6, z: -2.3, largest: 0.64, smallest: 0.4, tag: 26, name: 84, gap: 14 };
-/** How far out they start, as a part of the main pedestal. Closer hides more of them. */
-const BEHIND_FROM = [0.84, 0.66, 0.5];
+const BEHIND = {
+  most: 6,
+  z: -2.3,
+  largest: 0.64,
+  small: 0.4,
+  smallest: 0.34,
+  tag: 26,
+  name: 84,
+  gap: 14,
+  readable: 76,
+};
+/** For the small pictures. Fewer grains, which look the same size from there. */
+const COARSE_GRAIN = GRAIN / BEHIND.small;
+/** The middle part of a pedestal that has the time on it. The main one never covers this. */
+const FACE = 0.8;
+/**
+ * When enough people don't fit, everything gets smaller to make room, down to `small`, and down to
+ * `least` when nobody would fit.
+ */
+const CROWD = { enough: 4, small: 0.8, least: 0.7, step: 0.04, speed: 6 };
 /** How long a picture takes to come to the front, in seconds. */
 const MOVE_SECONDS = 0.8;
 /** What has to fit in the space on the page, in scene units. */
@@ -335,6 +353,10 @@ export function startStage({
     return { group, words, shown: "" };
   });
   let slots: Slot[] = [];
+  let slotsKey = "";
+  /** How large everything is, on its way to how large it should be to make room. */
+  let zoom = 1;
+  let zoomTo = 1;
 
   const actors = new Map<string, Actor>();
   const getFront = () => actors.get(getState().front.id)?.picture;
@@ -385,8 +407,7 @@ export function startStage({
 
   /** Puts someone on the stage, or updates them when they're there already. */
   const enter = (figure: Figure, to: Actor["place"]) => {
-    // Small pictures have fewer grains, which look the same size from here
-    const grain = to === "front" ? GRAIN : GRAIN / BEHIND.smallest;
+    const grain = to === "front" ? GRAIN : COARSE_GRAIN;
     const actor = actors.get(figure.id);
     if (!actor) {
       const isFirst = actors.size === 0;
@@ -483,20 +504,27 @@ export function startStage({
     stoneMaterial.color.copy(page).lerp(ink, isDark ? 0.022 : 0.16);
   };
 
-  /** Fits the scene into the space, wherever that is on the canvas. */
+  const getRatio = () => Math.min(window.devicePixelRatio || 1, 2);
+
   const applySize = () => {
-    const { width, height, left, top } = canvas.getBoundingClientRect();
+    const { width, height } = canvas.getBoundingClientRect();
     const target = space.getBoundingClientRect();
     if (!width || !height || !target.width || !target.height) return false;
 
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const key = `${width} ${height} ${ratio}`;
+    const key = `${width} ${height} ${getRatio()}`;
     if (key !== sizeKey) {
-      renderer.setPixelRatio(ratio);
+      renderer.setPixelRatio(getRatio());
       renderer.setSize(width, height, false);
       sizeKey = key;
     }
-    unit = Math.min((target.width * 1.08) / FRAME.width, target.height / FRAME.height);
+    return true;
+  };
+
+  /** Fits the scene into the space, wherever that is on the canvas, or makes it smaller. */
+  const aim = (scale: number) => {
+    const { width, height, left, top } = canvas.getBoundingClientRect();
+    const target = space.getBoundingClientRect();
+    unit = Math.min((target.width * 1.08) / FRAME.width, target.height / FRAME.height) * scale;
     camera.fov = (2 * Math.atan(height / (2 * DISTANCE * unit)) * 180) / Math.PI;
     camera.aspect = width / height;
     camera.setViewOffset(
@@ -508,8 +536,7 @@ export function startStage({
       height
     );
     camera.updateMatrixWorld();
-    pixels = ratio * DISTANCE * unit;
-    return true;
+    pixels = getRatio() * DISTANCE * unit;
   };
 
   /** From the scene to the window. */
@@ -536,26 +563,43 @@ export function startStage({
     };
   };
 
-  /** Finds the largest pictures that fit beside the pedestal, clear of what's on the page. */
-  const findSlots = (count: number): Slot[] => {
+  /** Finds places for the people behind, and how large everything can be with them. */
+  const arrange = (count: number) => {
     const wanted = Math.min(count, BEHIND.most);
-    for (const from of wanted ? BEHIND_FROM : []) {
-      const found = findSlotsFrom(from, wanted);
-      if (found.length) return found;
+    const boxes = [canvas, space, ...obstacles].map((item) => item.getBoundingClientRect());
+    const key = JSON.stringify([wanted, boxes]);
+    if (key === slotsKey) return;
+    slotsKey = key;
+
+    slots = [];
+    zoomTo = 1;
+    for (let scale = 1; wanted && scale >= CROWD.least - 0.001; scale -= CROWD.step) {
+      const enough = scale > CROWD.small - 0.001 ? Math.min(wanted, CROWD.enough) : 1;
+      if (slots.length >= enough) break;
+      aim(scale);
+      const found = findSlots(wanted);
+      if (found.length > slots.length) [slots, zoomTo] = [found, scale];
     }
-    return [];
   };
 
-  const findSlotsFrom = (start: number, wanted: number): Slot[] => {
+  /**
+   * Finds the largest pictures that fit beside the main pedestal, clear of what's on the page and
+   * with their times in sight.
+   */
+  const findSlots = (wanted: number): Slot[] => {
     const box = canvas.getBoundingClientRect();
     const blocks = obstacles.map((item) => item.getBoundingClientRect()).filter((b) => b.width);
     const middle = toWindow(0, 0, 0).x;
-    const inner = (toWindow(PEDESTAL.radius, 0, 0).x - middle) * start;
+    // The widest part of the main pedestal from here, which is a little in front of its middle
+    const lean = PEDESTAL.radius / camera.position.z;
+    const edge =
+      toWindow(PEDESTAL.radius * Math.sqrt(1 - lean ** 2), 0, PEDESTAL.radius * lean).x - middle;
     let best: { left: number; right: number; size: number; width: number; space: number[] } | null =
       null;
 
     for (let size = BEHIND.largest; size >= BEHIND.smallest - 0.001; size -= 0.02) {
       const { width, top, bottom } = measureSlot({ x: 0, size });
+      if (size < BEHIND.small - 0.001 && width < BEHIND.readable) break;
       const near = blocks.filter((b) => b.top < bottom + BEHIND.tag && b.bottom > top);
       const isLeft = (b: DOMRect) => b.left + b.right < middle * 2;
       const from = Math.max(box.left + 4, ...near.filter(isLeft).map((b) => b.right + BEHIND.gap));
@@ -563,9 +607,10 @@ export function startStage({
         box.right - 4,
         ...near.filter((b) => !isLeft(b)).map((b) => b.left - BEHIND.gap)
       );
-      const space = [middle - inner - from, to - middle - inner];
+      const space = [middle - edge - from, to - middle - edge];
+      const { first, each, last } = getTightRow(width);
       const [left, right] = space.map((room) =>
-        Math.max(0, Math.floor(room / Math.max(width, BEHIND.name)))
+        Math.max(0, Math.floor((room - first - last) / each) + 1)
       );
       const total = Math.min(wanted, left + right);
       if (total > (best ? Math.min(wanted, best.left + best.right) : 0)) {
@@ -580,16 +625,31 @@ export function startStage({
     const { size, width, space } = best;
     const perPixel = (2 * PEDESTAL.radius * size) / width;
     const line = (many: number, room: number, side: 1 | -1) => {
-      const each = Math.min(Math.max(width * 1.2, BEHIND.name * 1.1), room / Math.max(many, 1));
+      // Spreads out as far as there's room for, up to a comfortable distance
+      const tight = getTightRow(width);
+      const wide = { first: tight.last * 1.2, each: tight.each * 1.2, last: tight.last * 1.2 };
+      const measure = (row: typeof tight) => row.first + row.each * (many - 1) + row.last;
+      const share = (room - measure(tight)) / (measure(wide) - measure(tight));
+      const spread = (key: keyof typeof tight) =>
+        tight[key] + (wide[key] - tight[key]) * Math.min(1, Math.max(0, share));
       return Array.from({ length: many }, (_, i) => ({
-        x: side * (inner + each * (i + 0.5)) * perPixel,
+        x: side * (edge + spread("first") + spread("each") * i) * perPixel,
         size,
-        room: each,
+        room: spread("each"),
       }));
     };
     return [...line(right, space[1], 1), ...line(total - right, space[0], -1)].sort(
       (a, b) => Math.abs(a.x) - Math.abs(b.x)
     );
+  };
+
+  /**
+   * The closest that pedestals of this width can stand, in pixels: the middle of the first one from
+   * the edge of the main pedestal, from one to the next, and the room after the last one.
+   */
+  const getTightRow = (width: number) => {
+    const each = Math.max(width, BEHIND.name);
+    return { first: (width * FACE) / 2, each, last: each / 2 };
   };
 
   /** Tells the page where to put its notes, and where the pictures can be reached. */
@@ -671,20 +731,25 @@ export function startStage({
     if (document.hidden) return;
     if (!applySize()) return;
     const state = getState();
-    slots = findSlots(state.behind.length);
+    arrange(state.behind.length);
+    aim(zoom);
     updateActors(state);
 
     const all = [...actors.values()];
     const isMoving = all.some(({ way, picture }) => way < 1 || !picture.world.isAsleep);
     const isLampMoving = lamp.position.distanceTo(lampTo) > 0.01 || Math.abs(glow - glowTo) > 0.01;
-    const isCalm = !isMoving && !isLampMoving;
+    const isCalm = !isMoving && !isLampMoving && zoom === zoomTo;
     if (now - last < (isCalm ? CALM_FRAME_MS : FRAME_MS)) return wake();
     const elapsed = Math.min(0.05, (now - last) / 1000);
     const passed = Math.min(0.12, (now - last) / 1000); // Keeps moves short on slow computers
     last = now;
     time += elapsed;
 
-    let isBusy = false;
+    const isNear = isStill() || Math.abs(zoom - zoomTo) < 0.002;
+    zoom = isNear ? zoomTo : zoom + (zoomTo - zoom) * Math.min(1, passed * CROWD.speed);
+    aim(zoom);
+
+    let isBusy = zoom !== zoomTo;
     all.forEach((actor) => {
       const { figure, place: at } = actor;
       const { world, drops, uniforms, refresh, measureFloors } = actor.picture;

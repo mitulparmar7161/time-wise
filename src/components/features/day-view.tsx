@@ -67,13 +67,14 @@ const time = (date: Date | number) => format(date, "h:mm a");
 /** Your own sand clock on the stage. The others go by their key on the team board. */
 const YOU = "you";
 
-const toFigure = ({ key, name, look, progress, state, isStale }: Teammate) => ({
+const toFigure = ({ key, name, look, progress, state }: Teammate) => ({
   id: key,
   seed: key,
   name,
   look,
   progress,
-  isRunning: state === "working" && !isStale,
+  // Also when their last update is old, which only means they haven't looked at TimeWise since
+  isRunning: state === "working",
 });
 
 const toPersonBehind = (teammate: Teammate): PersonBehind => {
