@@ -82,14 +82,19 @@ async function readTeam(teamId: string): Promise<Team> {
   return parseTeam(result);
 }
 
-/** Everyone in a team, by their real id. */
-export async function readPeople(teamId: string): Promise<Map<string, string>> {
-  const ids = [...(await readTeam(teamId)).members.keys()];
-  if (!ids.length) return new Map();
-  const [saved] = await runCommands([["HMGET", PEOPLE_KEY, ...ids]]);
+/** A team's name, and the names of everyone in it by their real id. */
+export async function readPeople(teamId: string) {
+  const { info, members } = await readTeam(teamId);
+  const ids = [...members.keys()];
+  const [saved] = ids.length ? await runCommands([["HMGET", PEOPLE_KEY, ...ids]]) : [null];
   const people = parseFields(ids, saved) as Map<string, Person>;
-  return new Map([...people].map(([id, { name }]) => [id, cleanName(name)]));
+  return {
+    teamName: info?.name ?? EVERYONE.name,
+    people: new Map([...people].map(([id, { name }]) => [id, cleanName(name)])),
+  };
 }
+
+export const readMemberIds = async (teamId: string) => [...(await readTeam(teamId)).members.keys()];
 
 /** The chat `memberId` means: the team's, or theirs with the person who has the key `chat`. */
 export async function findChat(

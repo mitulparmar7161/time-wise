@@ -7,24 +7,36 @@ import {
   ClientMessage,
   CLOSE_OUT,
   CLOSE_RENEW,
+  compareIds,
   Game,
+  GameAction,
   Media,
+  Notes,
+  Preview,
+  Quote,
   RefusedReason,
   ServerMessage,
-  TEAM_CHAT,
+  summarize,
 } from "@/lib/chat";
 import { Picture, PictureError, uploadPicture } from "@/lib/chat-picture";
+import { ring } from "@/lib/chat-sound";
+import type { GameKind } from "@/lib/games";
 
 /** A chat left open in a hidden tab disconnects, because every connection counts towards a limit. */
 const AWAY_AFTER_MS = 2 * 60_000;
 const FIRST_RETRY_MS = 500;
 const LAST_RETRY_MS = 10_000;
+/** Others hear that you're typing at most this often, and believe it for a little longer. */
+const SAY_TYPING_EVERY_MS = 4_000;
+const TYPING_LASTS_MS = 6_000;
 
 export interface OutgoingMessage {
   text: string;
   media: Media | null;
   /** Uploaded first. It then becomes the message's `media`. */
   picture: Picture | null;
+  /** The message it answers. */
+  reply: Quote | null;
 }
 
 export interface Unsent extends OutgoingMessage {
@@ -47,42 +59,63 @@ interface State {
   /** "lost" while it can't connect, and "out" when you're no longer in the team. */
   connection: "off" | "connecting" | "on" | "lost" | "out";
   you: string;
-  viewing: string;
+  /** The chat on the screen, or null while there's only the list of chats. */
+  viewing: string | null;
   chats: Record<string, Chat>;
+  /** What happened to messages after they were sent, for each chat. */
+  notes: Record<string, Notes>;
+  previews: Record<string, Preview>;
   unread: Record<string, number>;
+  /** How many of the messages that are being loaded are new to you. */
+  newCount: number;
+  /** The first message in this chat that you hadn't seen when you opened it. */
+  firstNew: string | null;
+  typing: { chat: string; from: string; until: number }[];
   gifKey: string | null;
   games: Record<string, LiveGame | null>;
   unsent: Unsent[];
-  gameProblem: RefusedReason | null;
+  problem: RefusedReason | null;
 }
 
 const EMPTY: State = {
   connection: "off",
   you: "",
-  viewing: TEAM_CHAT,
+  viewing: null,
   chats: {},
+  notes: {},
+  previews: {},
   unread: {},
+  newCount: 0,
+  firstNew: null,
+  typing: [],
   gifKey: null,
   games: {},
   unsent: [],
-  gameProblem: null,
+  problem: null,
 };
 
 type Action =
   | { type: "reset" }
   | { type: "connection"; connection: State["connection"] }
-  | { type: "choose"; chat: string }
+  | { type: "choose"; chat: string | null }
+  | { type: "typing-over"; now: number }
   | { type: "queue"; unsent: Unsent }
   | { type: "update"; nonce: string; change: Partial<Pick<Unsent, "media" | "problem">> }
   | { type: "received"; message: ServerMessage; now: number };
 
-const isNewer = (a: ChatItem, b: ChatItem) =>
-  a.at - b.at || Number(a.id.split("-")[1]) - Number(b.id.split("-")[1]);
-
 function addItems(chat: Chat | undefined, items: ChatItem[]): ChatItem[] {
   const known = new Set(chat?.items.map(({ id }) => id));
   const added = items.filter(({ id }) => !known.has(id));
-  return added.length ? [...(chat?.items ?? []), ...added].sort(isNewer) : (chat?.items ?? []);
+  return added.length
+    ? [...(chat?.items ?? []), ...added].sort((a, b) => compareIds(a.id, b.id))
+    : (chat?.items ?? []);
+}
+
+/** The first of the last `count` messages from others. */
+function findFirstNew(items: ChatItem[], count: number, you: string): string | null {
+  if (!count) return null;
+  const fromOthers = items.filter(({ from }) => from !== you);
+  return fromOthers.at(-count)?.id ?? fromOthers[0]?.id ?? null;
 }
 
 /** Without the messages of yours that have now arrived. */
@@ -116,20 +149,34 @@ function receive(state: State, message: ServerMessage, now: number): State {
         connection: "on",
         you: message.you,
         gifKey: message.gifKey,
-        unread: { ...message.unread, [state.viewing]: 0 },
+        previews: message.previews,
+        unread: { ...message.unread, ...(state.viewing && { [state.viewing]: 0 }) },
+        newCount: state.viewing ? (message.unread[state.viewing] ?? 0) : 0,
       };
     case "history": {
-      const { chat, part, items, hasOlder, game } = message;
+      const { chat, part, items, notes, hasOlder, game } = message;
       const current = state.chats[chat];
+      const all = addItems(current, items);
+      let { firstNew, newCount } = state;
+      if (chat === state.viewing && part === "latest") {
+        firstNew = findFirstNew(all, newCount, state.you);
+        newCount = 0;
+      } else if (chat === state.viewing && part === "newer") {
+        // What came while this chat was open, but the connection wasn't
+        firstNew = items.find(({ from }) => from !== state.you)?.id ?? firstNew;
+      }
       return {
         ...state,
+        firstNew,
+        newCount,
         chats: {
           ...state.chats,
           [chat]: {
-            items: addItems(current, items),
+            items: all,
             hasOlder: part === "newer" ? Boolean(current?.hasOlder) : hasOlder,
           },
         },
+        notes: { ...state.notes, [chat]: notes },
         unsent: stillUnsent(state.unsent, items),
         games:
           part === "older"
@@ -147,16 +194,45 @@ function receive(state: State, message: ServerMessage, now: number): State {
         chats: current
           ? { ...state.chats, [chat]: { ...current, items: addItems(current, [item]) } }
           : state.chats,
+        previews:
+          item.kind === "deleted"
+            ? state.previews
+            : {
+                ...state.previews,
+                [chat]: {
+                  at: item.at,
+                  from: item.from,
+                  name: item.name,
+                  text: summarize(item),
+                  isResult: item.kind === "result",
+                },
+              },
         unread: isUnread
           ? { ...state.unread, [chat]: (state.unread[chat] ?? 0) + 1 }
           : state.unread,
+        typing: state.typing.filter((typing) => typing.chat !== chat || typing.from !== item.from),
         unsent: stillUnsent(state.unsent, [item]),
       };
+    }
+    case "note": {
+      const { chat, id, note, preview } = message;
+      const { [id]: _before, ...others } = state.notes[chat] ?? {};
+      return {
+        ...state,
+        problem: null,
+        notes: { ...state.notes, [chat]: note ? { ...others, [id]: note } : others },
+        previews: preview ? { ...state.previews, [chat]: preview } : state.previews,
+      };
+    }
+    case "typing": {
+      const { chat, from } = message;
+      const others = state.typing.filter((typing) => typing.chat !== chat || typing.from !== from);
+      return { ...state, typing: [...others, { chat, from, until: now + TYPING_LASTS_MS }] };
     }
     case "game":
       return {
         ...state,
-        gameProblem: null,
+        problem: null,
         games: {
           ...state.games,
           [message.chat]: toLiveGame(message.game, state.games[message.chat], now),
@@ -170,7 +246,7 @@ function receive(state: State, message: ServerMessage, now: number): State {
               unsent.nonce === message.nonce ? { ...unsent, problem: message.reason } : unsent
             ),
           }
-        : { ...state, gameProblem: message.reason };
+        : { ...state, problem: message.reason };
     default:
       return state;
   }
@@ -182,13 +258,23 @@ function reduce(state: State, action: Action): State {
       return EMPTY;
     case "connection":
       return { ...state, connection: action.connection };
-    case "choose":
+    case "choose": {
+      const { chat } = action;
+      if (!chat) return { ...state, viewing: null, problem: null, firstNew: null, newCount: 0 };
+      if (chat === state.viewing) return state;
+      const loaded = state.chats[chat];
+      const count = state.unread[chat] ?? 0;
       return {
         ...state,
-        viewing: action.chat,
-        gameProblem: null,
-        unread: { ...state.unread, [action.chat]: 0 },
+        viewing: chat,
+        problem: null,
+        unread: { ...state.unread, [chat]: 0 },
+        firstNew: loaded ? findFirstNew(loaded.items, count, state.you) : null,
+        newCount: loaded ? 0 : count,
       };
+    }
+    case "typing-over":
+      return { ...state, typing: state.typing.filter(({ until }) => until > action.now) };
     case "queue":
       return { ...state, unsent: [...state.unsent, action.unsent] };
     case "update":
@@ -202,6 +288,15 @@ function reduce(state: State, action: Action): State {
       return receive(state, action.message, action.now);
   }
 }
+
+/** Something from someone else that isn't on the screen. */
+const isNews = (
+  { chat, item }: Extract<ServerMessage, { type: "item" }>,
+  { you, viewing }: State
+) =>
+  item.from !== you &&
+  (item.kind === "text" || item.kind === "game") &&
+  (chat !== viewing || !document.hasFocus());
 
 /** True once this tab has been hidden for a while. */
 function useIsAway() {
@@ -238,8 +333,16 @@ export function useChat(teamId: string | null, isOpen: boolean) {
   }, []);
 
   const sendUnsent = useCallback(
-    ({ chat, text, nonce, media }: Unsent, again = false) =>
-      send({ type: "send", chat, text, nonce, media: media ?? undefined, again }),
+    ({ chat, text, nonce, media, reply }: Unsent, again = false) =>
+      send({
+        type: "send",
+        chat,
+        text,
+        nonce,
+        media: media ?? undefined,
+        reply: reply?.id,
+        again,
+      }),
     [send]
   );
 
@@ -256,7 +359,7 @@ export function useChat(teamId: string | null, isOpen: boolean) {
     /** Loads what's on the screen, and what was missed in chats that were loaded before. */
     const catchUp = () => {
       const { chats, viewing } = latest.current;
-      for (const chat of new Set([viewing, ...Object.keys(chats)])) {
+      for (const chat of new Set([...(viewing ? [viewing] : []), ...Object.keys(chats)])) {
         send({ type: "history", chat, after: chats[chat]?.items.at(-1)?.id });
       }
     };
@@ -271,7 +374,12 @@ export function useChat(teamId: string | null, isOpen: boolean) {
       current.onmessage = ({ data }) => {
         const message: ServerMessage = JSON.parse(data);
         dispatch({ type: "received", message, now: performance.now() });
+        if (message.type === "item" && isNews(message, latest.current)) void ring();
         if (message.type === "resync") catchUp();
+        if (message.type === "typing") {
+          const forget = () => dispatch({ type: "typing-over", now: performance.now() });
+          setTimeout(forget, TYPING_LASTS_MS + 50);
+        }
         if (message.type === "ready") {
           failures = 0;
           send({ type: "view", chat: latest.current.viewing });
@@ -306,10 +414,10 @@ export function useChat(teamId: string | null, isOpen: boolean) {
   }, [isConnected, teamId, send, sendUnsent]);
 
   const choose = useCallback(
-    (chat: string) => {
+    (chat: string | null) => {
       dispatch({ type: "choose", chat });
       send({ type: "view", chat });
-      if (!latest.current.chats[chat]) send({ type: "history", chat });
+      if (chat && !latest.current.chats[chat]) send({ type: "history", chat });
     },
     [send]
   );
@@ -331,11 +439,16 @@ export function useChat(teamId: string | null, isOpen: boolean) {
     }
   };
 
+  const { viewing } = state;
+  const lastTyping = useRef({ chat: "", at: 0 });
+
   const sendMessage = (message: OutgoingMessage) => {
+    if (!viewing) return;
+    lastTyping.current.at = 0;
     const unsent: Unsent = {
       ...message,
       nonce: crypto.randomUUID(),
-      chat: state.viewing,
+      chat: viewing,
       at: Date.now(),
       problem: null,
     };
@@ -354,12 +467,32 @@ export function useChat(teamId: string | null, isOpen: boolean) {
     sendMessage,
     sendAgain,
     loadOlder: () => {
-      const before = state.chats[state.viewing]?.items[0]?.id;
-      if (before) send({ type: "history", chat: state.viewing, before });
+      const before = viewing && state.chats[viewing]?.items[0]?.id;
+      if (before) send({ type: "history", chat: viewing, before });
     },
-    play: (action: "open" | "join" | "leave" | "start") =>
-      send({ type: "game", chat: state.viewing, action }),
-    stop: (game: string, ms: number) => send({ type: "stop", chat: state.viewing, game, ms }),
+    /** The same emoji again takes it back. */
+    react: (id: string, emoji: string) => {
+      if (!viewing) return;
+      const chosen = state.notes[viewing]?.[id]?.reactions.find(({ from }) =>
+        from.includes(state.you)
+      );
+      send({ type: "react", chat: viewing, id, emoji: chosen?.emoji === emoji ? null : emoji });
+    },
+    edit: (id: string, text: string) => viewing && send({ type: "edit", chat: viewing, id, text }),
+    remove: (id: string) => viewing && send({ type: "delete", chat: viewing, id }),
+    sayTyping: () => {
+      const { chat, at } = lastTyping.current;
+      if (!viewing || (chat === viewing && Date.now() - at < SAY_TYPING_EVERY_MS)) return;
+      lastTyping.current = { chat: viewing, at: Date.now() };
+      send({ type: "typing", chat: viewing });
+    },
+    openGame: (kind: GameKind) =>
+      viewing && send({ type: "game", chat: viewing, action: "open", kind }),
+    /** For the game that's open. */
+    play: (action: Exclude<GameAction, "open">, { round }: LiveGame) =>
+      viewing && send({ type: "game", chat: viewing, action, kind: round.kind }),
+    answer: (game: string, { ms, points }: { ms: number; points: number }) =>
+      viewing && send({ type: "answer", chat: viewing, game, ms, points }),
   };
 }
 

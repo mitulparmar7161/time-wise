@@ -9,15 +9,15 @@ import {
   set,
   subDays,
 } from "date-fns";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AboutSheet } from "@/components/features/about-sheet";
 import { AttendanceSync } from "@/components/features/attendance-sync";
-import { ChatButton, ChatPanel } from "@/components/features/chat";
+import { ChatButton, ChatPanel, ChatTarget } from "@/components/features/chat";
 import { ComebackDialog } from "@/components/features/comeback-dialog";
 import { DayView } from "@/components/features/day-view";
 // import { MewurkLogs } from "@/components/features/mewurk-logs";
-import { NavButton } from "@/components/features/nav-button";
+import { HelperButton } from "@/components/features/header-buttons";
 import { SetupCard } from "@/components/features/setup-card";
 import { getTeammates, TeamBoardButton, TeamClocks } from "@/components/features/team-board";
 import {
@@ -30,11 +30,12 @@ import { Tour } from "@/components/features/tour";
 import { WelcomeDialog } from "@/components/features/welcome-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 // import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Icons } from "@/components/ui/icons";
 import { useAttendanceSync } from "@/hooks/use-attendance-sync";
+import { useChatNotices } from "@/hooks/use-chat-notices";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useTeamBoard } from "@/hooks/use-team-board";
 import { useToast } from "@/hooks/use-toast";
-import { useUnreadNotice } from "@/hooks/use-unread-notice";
 import { toSession } from "@/lib/attendance";
 import { toBoardUpdate } from "@/lib/team-board";
 const APP_SETTINGS_KEY = "timewiseSettings";
@@ -145,7 +146,14 @@ export default function Home() {
   );
   const [isTeamBoardOpen, setIsTeamBoardOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const unread = useUnreadNotice(teamBoard, isChatOpen, () => setIsChatOpen(true));
+  const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
+  const forgetChatTarget = useCallback(() => setChatTarget(null), []);
+  const openChat = (teamId: string, chat: string | null) => {
+    setChatTarget(chat ? { teamId, chat } : null);
+    if (teamId !== teamBoard.team?.id) teamBoard.showTeam(teamId);
+    setIsChatOpen(true);
+  };
+  const unread = useChatNotices(teamBoard, isChatOpen, openChat);
   const [isTourOpen, setIsTourOpen] = useState(false);
   const [isSyncOpen, setIsSyncOpen] = useState(false);
   const [addKind, setAddKind] = useState<AddKind>("create");
@@ -587,34 +595,46 @@ export default function Home() {
         onOpenChange={setIsTeamBoardOpen}
       />
 
-      <ChatPanel board={teamBoard} open={isChatOpen} onOpenChange={setIsChatOpen} />
+      <ChatPanel
+        board={teamBoard}
+        open={isChatOpen}
+        onOpenChange={setIsChatOpen}
+        target={chatTarget}
+        onTargetShown={forgetChatTarget}
+      />
 
       <Tour open={isTourOpen} onOpenChange={handleTourChange} />
 
-      <header className="flex w-full flex-none items-center justify-between gap-2 sm:gap-3">
-        <h1 className="font-mono text-[0.8rem] max-[359px]:sr-only">TimeWise</h1>
-        <div className="flex items-center gap-2 min-[360px]:gap-3 sm:gap-5">
-          <TeamBoardButton board={teamBoard} onClick={() => openTeamBoard()} />
-          <ChatButton board={teamBoard} unread={unread} onClick={() => setIsChatOpen(true)} />
-          <AttendanceSync
-            sync={attendanceSync}
-            open={isSyncOpen && !isComebackDue}
-            onOpenChange={setIsSyncOpen}
-          />
-          <ThemeToggle />
-          <NavButton
-            aria-label="Guide"
+      {/* The features come first. On phones they get a row of their own. */}
+      <header className="flex w-full flex-none flex-wrap items-center gap-x-4 gap-y-2">
+        <h1 className="mr-auto font-mono text-[0.8rem] sm:mr-0">TimeWise</h1>
+        {(teamBoard.status !== "disabled" || attendanceSync.status !== "disabled") && (
+          <nav
+            aria-label="Features"
+            className="order-last flex min-h-10 w-full gap-2 sm:order-none sm:mr-auto sm:w-auto"
+          >
+            <TeamBoardButton board={teamBoard} onClick={() => openTeamBoard()} />
+            <ChatButton
+              board={teamBoard}
+              unread={unread}
+              onClick={() => (teamBoard.team ? setIsChatOpen(true) : openTeamBoard())}
+            />
+            <AttendanceSync
+              sync={attendanceSync}
+              open={isSyncOpen && !isComebackDue}
+              onOpenChange={setIsSyncOpen}
+            />
+          </nav>
+        )}
+        <div className="flex items-center sm:ml-auto">
+          <HelperButton
+            icon={Icons.CircleHelp}
+            label="Guide"
             data-tour="guide"
             onClick={() => setIsTourOpen(true)}
-            className="-mx-2 px-2 sm:mx-0 sm:px-0"
-          >
-            <span className="sm:hidden">?</span>
-            <span className="hidden sm:inline">Guide</span>
-          </NavButton>
-          {/* Phones have no room for it here, so there it's in the footer */}
-          <div className="hidden sm:contents">
-            <AboutSheet />
-          </div>
+          />
+          <ThemeToggle />
+          <AboutSheet />
         </div>
       </header>
 
@@ -727,9 +747,6 @@ export default function Home() {
           >
             Open source on GitHub
           </a>
-          <span className="sm:hidden">
-            <AboutSheet />
-          </span>
         </p>
       </footer>
     </div>

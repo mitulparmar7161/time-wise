@@ -23,7 +23,8 @@ export function SandFall({ color, isFalling }: { color: string; isFalling: boole
   const grains = useRef<Grain[]>([]);
 
   useEffect(() => {
-    const context = canvas.current?.getContext("2d");
+    // Drawn without the graphics card, which can need seconds to get ready for a new canvas
+    const context = canvas.current?.getContext("2d", { willReadFrequently: true });
     if (!canvas.current || !context) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     canvas.current.width = canvas.current.height = SIZE * ratio;
