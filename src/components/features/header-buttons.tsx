@@ -39,14 +39,14 @@ export function FeatureButton({
       type="button"
       aria-label={label}
       className={cn(
-        "inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-semibold sm:flex-none sm:px-4",
+        "inline-flex h-10 min-w-0 flex-auto items-center justify-center gap-2 whitespace-nowrap rounded-full px-2.5 text-sm font-semibold min-[412px]:px-3 sm:flex-none sm:px-4",
         TONES[tone],
         FOCUS,
         className
       )}
       {...props}
     >
-      <Icon aria-hidden className="h-[1.125rem] w-[1.125rem] flex-none max-[359px]:hidden" />
+      <Icon aria-hidden className="h-[1.125rem] w-[1.125rem] flex-none max-[389px]:hidden" />
       <span className="truncate lg:hidden">{shortLabel}</span>
       <span className="hidden lg:inline">{label}</span>
       {children}
