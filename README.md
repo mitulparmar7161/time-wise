@@ -10,7 +10,6 @@ This project is a unique collaboration between a human developer and an AI codin
 
 - **Manual Time Logging**: Easily log your work hours and breaks manually.
 - **Break Tracking**: Log your breaks to get a more accurate picture of your workday.
-- **EOD Reports**: Generate a professional end-of-day summary based on your completed tasks.
 - **Local by Default**: The time tracker stores your hours in your browser. Only the optional attendance sync and team board use a server.
 - **Light & Dark Mode**: Choose your preferred theme for a comfortable viewing experience.
 
