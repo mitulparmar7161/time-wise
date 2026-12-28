@@ -73,7 +73,7 @@ const STEPS: TourCard[][] = [
     {
       target: "chat",
       title: "Talk to your team",
-      text: "Write to everyone or to one person, and play Stop at 10 together. The number shows how many messages you haven't read.",
+      text: "Write to everyone in your team or to one person, react and reply, and play quick games together. The number shows how many messages you haven't read. Turn on notifications in there, so you don't miss any.",
     },
   ],
   [

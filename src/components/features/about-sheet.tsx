@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { NavButton } from "@/components/features/nav-button";
+import { HelperButton } from "@/components/features/header-buttons";
 import { SidePanel } from "@/components/features/side-panel";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
@@ -12,7 +12,7 @@ export function AboutSheet() {
 
   return (
     <>
-      <NavButton onClick={() => setIsOpen(true)}>About</NavButton>
+      <HelperButton icon={Icons.Info} label="About" onClick={() => setIsOpen(true)} />
       <SidePanel
         open={isOpen}
         onOpenChange={setIsOpen}

@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { FormEvent, useEffect, useState } from "react";
 
 import { ConnectGuide } from "@/components/features/connect-guide";
-import { NavButton } from "@/components/features/nav-button";
+import { FeatureButton } from "@/components/features/header-buttons";
 import { SidePanel } from "@/components/features/side-panel";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
@@ -102,19 +102,16 @@ export function AttendanceSync({
 
   return (
     <>
-      <NavButton
-        aria-label={text}
+      <FeatureButton
+        icon={isLinked ? Icons.RefreshCcw : Icons.LogIn}
+        label={text}
+        shortLabel={short}
+        tone={isLinked ? "plain" : "orange"}
         data-tour={status === "connected" ? "synced" : "sync"}
         onClick={() => onOpenChange(true)}
-        className={cn(
-          !isLinked &&
-            "min-h-8 rounded-full bg-sand px-2.5 font-semibold text-black hover:bg-sand/85 hover:no-underline sm:px-3.5"
-        )}
       >
-        {dot && <span aria-hidden className={cn("h-2 w-2 rounded-full", dot)} />}
-        <span className="sm:hidden">{short}</span>
-        <span className="hidden sm:inline">{text}</span>
-      </NavButton>
+        {dot && <span aria-hidden className={cn("h-2 w-2 flex-none rounded-full", dot)} />}
+      </FeatureButton>
 
       <SidePanel
         open={open}

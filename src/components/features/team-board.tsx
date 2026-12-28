@@ -2,7 +2,8 @@
 
 import { format } from "date-fns";
 
-import { NavButton } from "@/components/features/nav-button";
+import { FeatureButton } from "@/components/features/header-buttons";
+import { Icons } from "@/components/ui/icons";
 import type { useTeamBoard } from "@/hooks/use-team-board";
 import { formatClock } from "@/lib/day-timeline";
 import type { SandLook } from "@/lib/sand-look";
@@ -21,17 +22,16 @@ export const STATES: Record<BoardState, { label: string; dot: string }> = {
 /** Header button. Hidden when the board isn't set up. */
 export function TeamBoardButton({ board, onClick }: { board: Board; onClick: () => void }) {
   if (board.status === "loading" || board.status === "disabled") return null;
-  const label = board.status === "out" ? "Create or join a team" : "Team board";
-
+  const isOut = board.status === "out";
   return (
-    <NavButton
-      aria-label={label}
-      data-tour={board.status === "out" ? "team-join" : "team-board"}
+    <FeatureButton
+      icon={Icons.Users}
+      label={isOut ? "Create or join a team" : "Team board"}
+      shortLabel={isOut ? "Join a team" : "Team"}
+      tone={isOut ? "strong" : "plain"}
+      data-tour={isOut ? "team-join" : "team-board"}
       onClick={onClick}
-    >
-      <span className="sm:hidden">Team</span>
-      <span className="hidden sm:inline">{label}</span>
-    </NavButton>
+    />
   );
 }
 

@@ -93,11 +93,15 @@ Remove the `KV_` variables to turn the board off. That turns the chat off too.
 
 ### Chat
 
-Every team has a chat for everyone in it, and each two people in it can write to each other. Both have a small game, Stop at 10: stop the falling sand as close to 10 seconds as you can. Messages can have emoji, a picture or a GIF. Everything is deleted after 7 days. Personal chats are only shown to the two people in them, but they aren't encrypted, so whoever manages the database could read them.
+Every team has a chat for everyone in it, and each two people in it can write to each other. Messages can have emoji, a picture or a GIF. You can react to a message and reply to it, and change or delete your own. Everything is deleted after 7 days. Personal chats are only shown to the two people in them, but they aren't encrypted, so whoever manages the database could read them.
 
 **Pictures** are made smaller in the browser before they're sent, which also removes details such as where a photo was taken. GIF files can be up to 2 MB. They're saved in the same database, up to 100 MB for all teams together, so they can't fill it up and stop the board. The limits are in `src/lib/chat.ts` and `src/services/chat-images.ts`.
 
 **GIF search** needs a free key from [GIPHY](https://developers.giphy.com/). Set it as `GIPHY_API_KEY`, and the GIF button appears. A new key allows 100 searches an hour for everyone together. As GIPHY's rules ask, browsers search and load these GIFs directly from GIPHY, so GIPHY sees those requests, and the key is visible to people in a team.
+
+**Games:** Stop the clock, Quick tap, Odd one out, Quick sums and Type race. Anyone in a chat can open one, others join, and everyone gets the same round at the same time. A round comes from a random number, so it's different every time. The rules are in `src/lib/games.ts`, and what each game looks like is in `src/components/features/games`.
+
+**Notifications** are offered in the chat, and each person turns them on for their own browser. They also arrive while TimeWise is closed, as long as the browser runs. They go through the browser maker's own push service (Google, Mozilla, Apple or Microsoft), encrypted so that only the person's browser can read them. TimeWise makes the keys for this itself the first time and keeps them in the database. New messages also make a short sound, which can be turned off with the bell in the chat.
 
 Apart from that, the chat needs no extra settings. It runs over a WebSocket at `/api/chat`:
 

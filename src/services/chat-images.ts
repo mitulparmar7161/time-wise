@@ -65,6 +65,11 @@ export async function saveImage(
   return { id };
 }
 
+/** For a message that was deleted. */
+export async function deleteImage(place: Place, id: string) {
+  await runCommands([["DEL", imageKey(place, id)]]);
+}
+
 export async function readImage(place: Place, id: string) {
   const [value] = await runCommands([["GET", imageKey(place, id)]]);
   if (typeof value !== "string") return null;

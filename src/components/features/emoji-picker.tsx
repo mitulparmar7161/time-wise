@@ -10,9 +10,11 @@ const MAX_RECENT = 16;
 const FIRST: string[] = ["👍", "😂", "❤️", "🙌", "🔥", "🎉", "😅", "🙏"];
 
 export function EmojiPicker({
+  label = "Emoji",
   onPick,
   onClose,
 }: {
+  label?: string;
   onPick: (char: string) => void;
   onClose: () => void;
 }) {
@@ -37,7 +39,7 @@ export function EmojiPicker({
 
   return (
     <PickerPanel
-      label="Emoji"
+      label={label}
       placeholder="Search emoji"
       search={search}
       onSearch={setSearch}

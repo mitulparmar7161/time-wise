@@ -13,14 +13,20 @@ export function SidePanel({
   title,
   description,
   isFilled = false,
+  actions,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: ReactNode;
-  /** With a small title. The content gets the rest of the height and does its own scrolling. */
+  /**
+   * Wider, and with a small title. The content gets the rest of the height and does its own
+   * scrolling.
+   */
   isFilled?: boolean;
+  /** Buttons beside Close. */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   // Radix only gives focus back to its own trigger buttons
@@ -48,7 +54,8 @@ export function SidePanel({
           }}
           className={cn(
             "fixed inset-y-0 right-0 z-50 flex w-full flex-col overflow-y-auto overscroll-contain bg-background text-foreground outline-none duration-500 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right motion-reduce:duration-0 lg:w-[min(640px,52vw)] lg:border-l",
-            isFilled && "h-dvh overflow-hidden sm:w-[min(480px,100vw)] sm:border-l lg:w-[480px]"
+            isFilled &&
+              "h-dvh overflow-hidden sm:w-[min(480px,100vw)] sm:border-l lg:w-[min(920px,76vw)]"
           )}
         >
           <div className="sticky top-0 z-10 flex flex-none items-center justify-end gap-3 bg-background px-4 py-3">
@@ -57,6 +64,7 @@ export function SidePanel({
                 {title}
               </SheetPrimitive.Title>
             )}
+            {actions}
             <SheetPrimitive.Close className="min-h-10 rounded-full border px-4 font-mono text-[0.8rem] hover:border-foreground">
               Close
             </SheetPrimitive.Close>
