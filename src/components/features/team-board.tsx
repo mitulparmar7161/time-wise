@@ -27,7 +27,7 @@ export function TeamBoardButton({ board, onClick }: { board: Board; onClick: () 
     <FeatureButton
       icon={Icons.Users}
       label={isOut ? "Create or join a team" : "Team board"}
-      shortLabel={isOut ? "Join a team" : "Team"}
+      shortLabel={isOut ? "Join" : "Team"}
       tone={isOut ? "strong" : "plain"}
       data-tour={isOut ? "team-join" : "team-board"}
       onClick={onClick}
