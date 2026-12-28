@@ -18,6 +18,7 @@ import {
   Ghost,
   Github,
   GripVertical,
+  Image,
   Info,
   Linkedin,
   ListTodo,
@@ -32,6 +33,7 @@ import {
   Plus,
   RefreshCcw,
   Settings,
+  Smile,
   Sparkles,
   Sun,
   Target,
@@ -43,6 +45,8 @@ import {
 } from "lucide-react";
 
 export const Icons = {
+  Image,
+  Smile,
   Cog,
   Bot,
   Loader,

@@ -30,6 +30,8 @@ const LOOK_KEY = "timewise_sand_look";
 export type TeamBoardStatus = "loading" | "disabled" | "out" | "in" | "error";
 type JoinedBoard = Extract<BoardResult, { status: "in" }>;
 
+const NONE_UNREAD: Record<string, number> = {};
+
 const failed = () => ({ status: "error" as const });
 
 /**
@@ -165,6 +167,17 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
     setUnsavedLook(look);
   };
 
+  /** For the chat, which knows sooner than the next refresh. */
+  const setUnread = useCallback(
+    (id: string, count: number) =>
+      setBoard((board) =>
+        board && (board.unread[id] ?? 0) !== count
+          ? { ...board, unread: { ...board.unread, [id]: count } }
+          : board
+      ),
+    []
+  );
+
   const members = board?.members ?? [];
   const you = members.find((member) => member.isYou);
 
@@ -187,6 +200,10 @@ export function useTeamBoard(update: BoardUpdate | null, isSyncConnected: boolea
     /** The team being shown, and all the teams you're in. */
     team: board?.team ?? null,
     teams: board?.teams ?? [],
+    /** Unread chat messages in each team. */
+    unread: board?.unread ?? NONE_UNREAD,
+    refresh,
+    setUnread,
     canJoinEveryone: board?.canJoinEveryone ?? false,
     members,
     you,

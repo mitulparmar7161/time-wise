@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AboutSheet } from "@/components/features/about-sheet";
 import { AttendanceSync } from "@/components/features/attendance-sync";
+import { ChatButton, ChatPanel } from "@/components/features/chat";
 import { ComebackDialog } from "@/components/features/comeback-dialog";
 import { DayView } from "@/components/features/day-view";
 // import { MewurkLogs } from "@/components/features/mewurk-logs";
@@ -33,6 +34,7 @@ import { useAttendanceSync } from "@/hooks/use-attendance-sync";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useTeamBoard } from "@/hooks/use-team-board";
 import { useToast } from "@/hooks/use-toast";
+import { useUnreadNotice } from "@/hooks/use-unread-notice";
 import { toSession } from "@/lib/attendance";
 import { toBoardUpdate } from "@/lib/team-board";
 const APP_SETTINGS_KEY = "timewiseSettings";
@@ -142,6 +144,8 @@ export default function Home() {
     attendanceSync.status === "connected"
   );
   const [isTeamBoardOpen, setIsTeamBoardOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const unread = useUnreadNotice(teamBoard, isChatOpen, () => setIsChatOpen(true));
   const [isTourOpen, setIsTourOpen] = useState(false);
   const [isSyncOpen, setIsSyncOpen] = useState(false);
   const [addKind, setAddKind] = useState<AddKind>("create");
@@ -166,7 +170,8 @@ export default function Home() {
     isClient && teamBoard.status !== "loading" && attendanceSync.status !== "loading";
 
   // The tour starts by itself once, when the page is complete and nothing else is open
-  const isReadyForTour = isComplete && !isComebackDue && !isTeamBoardOpen && !isSyncOpen;
+  const isReadyForTour =
+    isComplete && !isComebackDue && !isTeamBoardOpen && !isSyncOpen && !isChatOpen;
   useEffect(() => {
     if (!isReadyForTour || localStorage.getItem(TOUR_KEY)) return;
     const timeout = setTimeout(() => {
@@ -582,12 +587,15 @@ export default function Home() {
         onOpenChange={setIsTeamBoardOpen}
       />
 
+      <ChatPanel board={teamBoard} open={isChatOpen} onOpenChange={setIsChatOpen} />
+
       <Tour open={isTourOpen} onOpenChange={handleTourChange} />
 
       <header className="flex w-full flex-none items-center justify-between gap-2 sm:gap-3">
-        <h1 className="font-mono text-[0.8rem]">TimeWise</h1>
+        <h1 className="font-mono text-[0.8rem] max-[359px]:sr-only">TimeWise</h1>
         <div className="flex items-center gap-2 min-[360px]:gap-3 sm:gap-5">
           <TeamBoardButton board={teamBoard} onClick={() => openTeamBoard()} />
+          <ChatButton board={teamBoard} unread={unread} onClick={() => setIsChatOpen(true)} />
           <AttendanceSync
             sync={attendanceSync}
             open={isSyncOpen && !isComebackDue}
@@ -603,7 +611,10 @@ export default function Home() {
             <span className="sm:hidden">?</span>
             <span className="hidden sm:inline">Guide</span>
           </NavButton>
-          <AboutSheet />
+          {/* Phones have no room for it here, so there it's in the footer */}
+          <div className="hidden sm:contents">
+            <AboutSheet />
+          </div>
         </div>
       </header>
 
@@ -716,6 +727,9 @@ export default function Home() {
           >
             Open source on GitHub
           </a>
+          <span className="sm:hidden">
+            <AboutSheet />
+          </span>
         </p>
       </footer>
     </div>

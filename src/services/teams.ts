@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { workDateInIndia } from "@/lib/attendance";
+import { TEAM_CHAT } from "@/lib/chat";
 import { assignLooks, DEFAULT_LOOK, pickFreeLook, SandLook } from "@/lib/sand-look";
 import {
   BoardMember,
@@ -19,6 +20,15 @@ import {
   publicKey,
   runCommands,
 } from "@/services/board-store";
+import { announceRemoval } from "@/services/chat-events";
+import {
+  forgetPersonCommands,
+  forgetTeamCommands,
+  markRead,
+  parseUnread,
+  Place,
+  unreadCommands,
+} from "@/services/chat-store";
 
 const DAY_SECONDS = 24 * 60 * 60;
 const FORGET_PERSON_AFTER_DAYS = 30;
@@ -34,6 +44,7 @@ const MAX_NEW_TEAMS_PER_DAY = 30;
 //   team:<id>           "team" -> name, secret, owner; and member id -> when they joined
 //   memberships:<id>    team id -> team name, for one person
 //   board:day:<date>    member id -> today's status, deleted at midnight
+//   chat:...            see chat-store.ts
 const PEOPLE_KEY = "timewise:people";
 /** People used to be added to this team without asking, so nobody is kept in it. */
 const UNASKED_TEAM_ID = "everyone";
@@ -52,6 +63,8 @@ export interface LoadedBoard {
   team: BoardTeam & { isOwner: boolean; inviteCode: string | null };
   teams: BoardTeam[];
   members: BoardMember[];
+  /** Unread chat messages in each team, personal ones included. */
+  unread: Record<string, number>;
 }
 
 export const syncedId = (employeeId: string) => `rm-${employeeId}`;
@@ -67,6 +80,33 @@ function parseTeam(result: unknown): Team {
 async function readTeam(teamId: string): Promise<Team> {
   const [result] = await runCommands([["HGETALL", teamKey(teamId)]]);
   return parseTeam(result);
+}
+
+/** Everyone in a team, by their real id. */
+export async function readPeople(teamId: string): Promise<Map<string, string>> {
+  const ids = [...(await readTeam(teamId)).members.keys()];
+  if (!ids.length) return new Map();
+  const [saved] = await runCommands([["HMGET", PEOPLE_KEY, ...ids]]);
+  const people = parseFields(ids, saved) as Map<string, Person>;
+  return new Map([...people].map(([id, { name }]) => [id, cleanName(name)]));
+}
+
+/** The chat `memberId` means: the team's, or theirs with the person who has the key `chat`. */
+export async function findChat(
+  memberId: string,
+  teamId: string,
+  chat: string
+): Promise<Place | null> {
+  const ids = [...(await readTeam(teamId)).members.keys()];
+  if (!ids.includes(memberId)) return null;
+  if (chat === TEAM_CHAT) return { teamId, pair: null };
+  const other = ids.find((id) => id !== memberId && publicKey(id) === chat);
+  return other ? { teamId, pair: [memberId, other] } : null;
+}
+
+export async function areInTeam(teamId: string, memberIds: string[]): Promise<boolean> {
+  const [saved] = await runCommands([["HMGET", teamKey(teamId), ...memberIds]]);
+  return parseFields(memberIds, saved).size === memberIds.length;
 }
 
 /** When the owner has left, whoever joined first takes over. */
@@ -130,8 +170,8 @@ export async function addMember(
   you: { name: string; look: SandLook | null }
 ) {
   let { look } = you;
+  const ids = [...(await readTeam(team.id)).members.keys()];
   if (!look) {
-    const ids = [...(await readTeam(team.id)).members.keys()];
     const [saved] = ids.length ? await runCommands([["HMGET", PEOPLE_KEY, ...ids]]) : [null];
     const people = parseFields(ids, saved) as Map<string, Person>;
     look = pickFreeLook([...looksOf(ids, people).values()]);
@@ -145,6 +185,8 @@ export async function addMember(
     ["HSET", membershipsKey(memberId), team.id, JSON.stringify(team.name)],
     ["EXPIRE", membershipsKey(memberId), FORGET_TEAM_AFTER_SECONDS],
   ]);
+  // What was said before you joined isn't news
+  if (!ids.includes(memberId)) await markRead(memberId, { teamId: team.id, pair: null });
 }
 
 export async function saveLook(memberId: string, look: SandLook) {
@@ -156,9 +198,13 @@ export async function saveLook(memberId: string, look: SandLook) {
 const forget = (memberId: string): Command[] => [
   ["HDEL", PEOPLE_KEY, memberId],
   ["HDEL", dayKey(workDateInIndia()), memberId],
+  ...forgetPersonCommands(memberId),
 ];
 
-/** Takes someone out of a team. Without any team left, nothing about them is kept. */
+/**
+ * Takes someone out of a team. Without any team left, nothing about them is kept, apart from chat
+ * messages they sent in the last week.
+ */
 export async function removeMember(memberId: string, teamId: string) {
   const [savedTeam, savedTeams] = await runCommands([
     ["HGETALL", teamKey(teamId)],
@@ -169,13 +215,16 @@ export async function removeMember(memberId: string, teamId: string) {
     (id) => id === teamId || id === UNASKED_TEAM_ID
   );
   const commands: Command[] = [
-    others.length ? ["HDEL", teamKey(teamId), memberId] : ["DEL", teamKey(teamId)],
+    ...(others.length
+      ? [["HDEL", teamKey(teamId), memberId]]
+      : [["DEL", teamKey(teamId)], ...forgetTeamCommands(teamId)]),
     ["HDEL", membershipsKey(memberId), teamId],
   ];
   if (isLastTeam) {
     commands.push(...forget(memberId));
   }
   await runCommands(commands);
+  await announceRemoval(teamId, memberId);
 }
 
 async function readOwnTeam(teamId: string, ownerId: string) {
@@ -253,11 +302,12 @@ export async function loadBoard(
       : []),
     ["HMGET", PEOPLE_KEY, ...ids],
     ["HMGET", dayKey(today), ...ids],
+    ...unreadCommands(memberId, [...teams.keys()]),
   ]);
-  const [people, updates] = results.slice(-2).map((result) => parseFields(ids, result)) as [
-    Map<string, Person>,
-    Map<string, { updatedAt?: unknown }>,
-  ];
+  const [savedPeople, savedUpdates, ...savedUnread] = results.slice(-4);
+  const people = parseFields(ids, savedPeople) as Map<string, Person>;
+  const updates = parseFields(ids, savedUpdates) as Map<string, { updatedAt?: unknown }>;
+  const unread = parseUnread([...teams.keys()], savedUnread);
   const you = people.get(memberId);
   if (!you) return null;
 
@@ -299,6 +349,12 @@ export async function loadBoard(
         inviteCode: info && currentId + info.secret, // Members only
       },
       teams: [...teams].map(([id, name]) => ({ id, name })),
+      unread: Object.fromEntries(
+        [...unread].map(([id, { [TEAM_CHAT]: inTeam, ...personal }]) => [
+          id,
+          Object.values(personal).reduce((sum, count) => sum + count, inTeam),
+        ])
+      ),
       members: sortMembers(
         [...people].map(([id, person]) => {
           const parsed = parseBoardUpdate(updates.get(id));
