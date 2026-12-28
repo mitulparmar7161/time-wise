@@ -46,14 +46,11 @@ To get a local copy up and running, follow these simple steps.
     ```sh
     npm install
     ```
-4.  **Get a Gemini API Key:**
-    This project uses the Google Gemini API. You can get your free API key from [Google AI Studio](https://aistudio.google.com/apikey).
-
-5.  **Run the development server:**
+4.  **Run the development server:**
     ```sh
     npm run dev
     ```
-    Open [http://localhost:9002](http://localhost:9002) with your browser to see the result. The app will prompt you to enter your API key on the first run.
+    Open [http://localhost:9002](http://localhost:9002) with your browser to see the result.
 
 ## Attendance Sync (optional)
 
