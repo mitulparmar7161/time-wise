@@ -37,6 +37,7 @@ import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useTeamBoard } from "@/hooks/use-team-board";
 import { useToast } from "@/hooks/use-toast";
 import { toSession } from "@/lib/attendance";
+import { IS_CHAT_SHOWN } from "@/lib/chat";
 import { toBoardUpdate } from "@/lib/team-board";
 const APP_SETTINGS_KEY = "timewiseSettings";
 const APP_SESSION_KEY = "timewiseSession";
@@ -595,13 +596,15 @@ export default function Home() {
         onOpenChange={setIsTeamBoardOpen}
       />
 
-      <ChatPanel
-        board={teamBoard}
-        open={isChatOpen}
-        onOpenChange={setIsChatOpen}
-        target={chatTarget}
-        onTargetShown={forgetChatTarget}
-      />
+      {IS_CHAT_SHOWN && (
+        <ChatPanel
+          board={teamBoard}
+          open={isChatOpen}
+          onOpenChange={setIsChatOpen}
+          target={chatTarget}
+          onTargetShown={forgetChatTarget}
+        />
+      )}
 
       <Tour open={isTourOpen} onOpenChange={handleTourChange} />
 
@@ -614,11 +617,13 @@ export default function Home() {
             className="order-last flex min-h-10 w-full gap-2 sm:order-none sm:mr-auto sm:w-auto"
           >
             <TeamBoardButton board={teamBoard} onClick={() => openTeamBoard()} />
-            <ChatButton
-              board={teamBoard}
-              unread={unread}
-              onClick={() => (teamBoard.team ? setIsChatOpen(true) : openTeamBoard())}
-            />
+            {IS_CHAT_SHOWN && (
+              <ChatButton
+                board={teamBoard}
+                unread={unread}
+                onClick={() => (teamBoard.team ? setIsChatOpen(true) : openTeamBoard())}
+              />
+            )}
             <AttendanceSync
               sync={attendanceSync}
               open={isSyncOpen && !isComebackDue}

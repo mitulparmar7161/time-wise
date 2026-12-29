@@ -6,6 +6,7 @@ import { HelperButton } from "@/components/features/header-buttons";
 import { SidePanel } from "@/components/features/side-panel";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
+import { IS_CHAT_SHOWN } from "@/lib/chat";
 
 export function AboutSheet() {
   const [isOpen, setIsOpen] = useState(false);
@@ -42,11 +43,11 @@ export function AboutSheet() {
               AI, guided by my prompts. The other 10% is me fixing the weird stuff the AI does.
             </p>
             <p>
-              The time tracker keeps your hours right here in your browser. Three extras need a
-              server: attendance sync reads today{"'"}s punches, the team board saves your teams and
-              shows them your name, status and finish time, and the chat keeps messages and pictures
-              for 7 days. You&apos;re only in the teams you join, and you can leave any of them
-              whenever you like.
+              The time tracker keeps your hours right here in your browser. The extras need a
+              server: attendance sync reads today{"'"}s punches, and the team board saves your teams
+              and shows them your name, status and finish time.
+              {IS_CHAT_SHOWN && " The chat keeps messages and pictures for 7 days."} You&apos;re
+              only in the teams you join, and you can leave any of them whenever you like.
             </p>
             <p>
               It{"'"}s also open source, so feel free to peek at the code, suggest changes, or just

@@ -89,6 +89,8 @@ Remove the `KV_` variables to turn the board off. That turns the chat off too.
 
 ### Chat
 
+**Hidden for now.** To show it again, set `IS_CHAT_SHOWN` to `true` in `src/lib/chat.ts`.
+
 Every team has a chat for everyone in it, and each two people in it can write to each other. Messages can have emoji, a picture or a GIF. You can react to a message and reply to it, and change or delete your own. Everything is deleted after 7 days. Personal chats are only shown to the two people in them, but they aren't encrypted, so whoever manages the database could read them.
 
 **Pictures** are made smaller in the browser before they're sent, which also removes details such as where a photo was taken. GIF files can be up to 2 MB. They're saved in the same database, up to 100 MB for all teams together, so they can't fill it up and stop the board. The limits are in `src/lib/chat.ts` and `src/services/chat-images.ts`.

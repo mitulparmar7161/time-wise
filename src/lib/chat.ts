@@ -1,5 +1,8 @@
 import { Answer, GAME_KINDS, GameKind, GAMES, getScore, Round } from "@/lib/games";
 
+/** The chat is hidden for now. Set this to true to show it again. */
+export const IS_CHAT_SHOWN: boolean = false;
+
 /** The whole team's chat. Any other chat id is the key of the person you're messaging. */
 export const TEAM_CHAT = "team";
 export const MAX_TEXT_LENGTH = 1000;

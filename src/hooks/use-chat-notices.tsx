@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { ToastAction } from "@/components/ui/toast";
 import type { useTeamBoard } from "@/hooks/use-team-board";
 import { useToast } from "@/hooks/use-toast";
-import { Notice, TEAM_CHAT } from "@/lib/chat";
+import { IS_CHAT_SHOWN, Notice, TEAM_CHAT } from "@/lib/chat";
 import { ring } from "@/lib/chat-sound";
 
 const CHAT_LINK = /^#chat=([\w-]+)\.([\w-]+)$/;
@@ -46,7 +46,7 @@ export function useChatNotices(
   };
 
   useEffect(() => {
-    if (!team) {
+    if (!team || !IS_CHAT_SHOWN) {
       seen.current = null;
       return;
     }
@@ -64,7 +64,7 @@ export function useChatNotices(
   }, [unread]);
 
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
+    if (!IS_CHAT_SHOWN || !("serviceWorker" in navigator)) return;
     const receive = ({ data, ports }: MessageEvent<WorkerMessage>) => {
       const { board, isChatOpen, onOpen } = latest.current;
       if (data?.type === "ring") {
@@ -93,12 +93,12 @@ export function useChatNotices(
   useEffect(() => {
     const { hash, pathname, search } = window.location;
     const [, teamId, chat] = CHAT_LINK.exec(hash) ?? [];
-    if (!isIn || !chat) return;
+    if (!IS_CHAT_SHOWN || !isIn || !chat) return;
     window.history.replaceState(null, "", pathname + search);
     latest.current.onOpen(teamId, chat);
   }, [isIn]);
 
-  const total = Object.values(unread).reduce((sum, count) => sum + count, 0);
+  const total = IS_CHAT_SHOWN ? Object.values(unread).reduce((sum, count) => sum + count, 0) : 0;
   useEffect(() => {
     document.title = total ? `(${total}) TimeWise` : "TimeWise";
   }, [total]);
