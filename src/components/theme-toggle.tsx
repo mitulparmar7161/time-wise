@@ -11,9 +11,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Icons } from "@/components/ui/icons";
+import { countUse } from "@/lib/usage";
 
 export function ThemeToggle() {
   const { setTheme } = useTheme();
+  const choose = (theme: string) => {
+    countUse("theme");
+    setTheme(theme);
+  };
 
   return (
     <DropdownMenu>
@@ -21,9 +26,9 @@ export function ThemeToggle() {
         <HelperButton icon={Icons.SunMoon} label="Theme" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => setTheme("light")}>Light</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("dark")}>Dark</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("system")}>System</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => choose("light")}>Light</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => choose("dark")}>Dark</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => choose("system")}>System</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

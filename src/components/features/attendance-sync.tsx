@@ -11,6 +11,7 @@ import { Icons } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { useAttendanceSync } from "@/hooks/use-attendance-sync";
+import { countUse } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
 type Sync = ReturnType<typeof useAttendanceSync>;
@@ -108,7 +109,10 @@ export function AttendanceSync({
         shortLabel={short}
         tone={isLinked ? "plain" : "orange"}
         data-tour={status === "connected" ? "synced" : "sync"}
-        onClick={() => onOpenChange(true)}
+        onClick={() => {
+          countUse("attendance-sync");
+          onOpenChange(true);
+        }}
       >
         {dot && <span aria-hidden className={cn("h-2 w-2 flex-none rounded-full", dot)} />}
       </FeatureButton>

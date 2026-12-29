@@ -106,6 +106,12 @@ Apart from that, the chat needs no extra settings. It runs over a WebSocket at `
 - On Vercel, the project needs **Fluid compute**, which is on by default for new projects. Browsers connect only while the chat is open, because connected time counts towards the plan's limits.
 - On your computer, `npm run dev` starts `scripts/dev.mjs`, which adds the WebSocket to the Next.js dev server. `next dev` and `next start` on their own don't have it.
 
+## Usage Counts
+
+Vercel Web Analytics shows which features people use. The first time someone uses one after opening the page, it's counted as a page view of `/use/<feature>`. In the Vercel project, open **Analytics** and look for these paths under **Pages**. They also add to the total number of page views.
+
+Counted are starting a break, adjusting a break, the team board, a teammate's clock, attendance sync, the guide, the sand's look and the theme. `/use/synced` means that attendance was connected. Only these fixed names are sent, never names, teams or times. The list is in `src/lib/usage.ts`.
+
 ## Contributing
 
 Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.

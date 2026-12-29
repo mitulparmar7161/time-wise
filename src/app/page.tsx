@@ -39,6 +39,7 @@ import { useToast } from "@/hooks/use-toast";
 import { toSession } from "@/lib/attendance";
 import { IS_CHAT_SHOWN } from "@/lib/chat";
 import { toBoardUpdate } from "@/lib/team-board";
+import { countUse } from "@/lib/usage";
 const APP_SETTINGS_KEY = "timewiseSettings";
 const APP_SESSION_KEY = "timewiseSession";
 const COMEBACK_KEY = "timewise_seen_comeback";
@@ -121,6 +122,10 @@ export default function Home() {
   const { today: syncedToday } = attendanceSync;
   const syncedSession = useMemo(() => syncedToday && toSession(syncedToday), [syncedToday]);
   const isSynced = Boolean(syncedSession);
+  const isConnected = attendanceSync.status === "connected";
+  useEffect(() => {
+    if (isConnected) countUse("synced");
+  }, [isConnected]);
   const session = syncedSession ?? sessionState;
 
   const requiredMinutes = isSynced ? syncedToday?.requiredMinutes : null;
@@ -143,7 +148,7 @@ export default function Home() {
     isSharable
       ? toBoardUpdate(session, workingHours * 60 + workingMinutes, isSynced ? "sync" : "manual")
       : null,
-    attendanceSync.status === "connected"
+    isConnected
   );
   const [isTeamBoardOpen, setIsTeamBoardOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -159,11 +164,16 @@ export default function Home() {
   const [isSyncOpen, setIsSyncOpen] = useState(false);
   const [addKind, setAddKind] = useState<AddKind>("create");
   const openTeamBoard = (kind: AddKind = "create") => {
+    countUse("team-board");
     setAddKind(kind);
     setIsTeamBoardOpen(true);
   };
   /** The teammate whose sand clock is in front, or null for your own. */
   const [viewedKey, setViewedKey] = useState<string | null>(null);
+  const view = useCallback((key: string | null) => {
+    if (key) countUse("teammate-clock");
+    setViewedKey(key);
+  }, []);
   const teammates = getTeammates(teamBoard, currentTime);
   const viewed = teammates.find(({ key }) => key === viewedKey) ?? null;
   const invite = useInvite();
@@ -517,6 +527,7 @@ export default function Home() {
       }));
     } else {
       // Start Break
+      countUse("break");
       const newLog: LogEntry = {
         type: "break-start",
         timestamp: now.toISOString(),
@@ -533,6 +544,7 @@ export default function Home() {
   };
 
   const handleAddManualBreak = (minutes: number) => {
+    countUse("break-adjust");
     const now = new Date();
     const durationMs = minutes * 60 * 1000;
     const isReduction = minutes < 0;
@@ -636,7 +648,10 @@ export default function Home() {
             icon={Icons.CircleHelp}
             label="Guide"
             data-tour="guide"
-            onClick={() => setIsTourOpen(true)}
+            onClick={() => {
+              countUse("guide");
+              setIsTourOpen(true);
+            }}
           />
           <ThemeToggle />
           <AboutSheet />
@@ -669,11 +684,14 @@ export default function Home() {
           name={teamBoard.you?.name ?? syncedToday?.employeeName ?? "You"}
           seed={teamBoard.you?.key ?? "you"}
           look={teamBoard.look}
-          onLookChange={teamBoard.setLook}
+          onLookChange={(look) => {
+            countUse("sand-look");
+            teamBoard.setLook(look);
+          }}
           isLookShared={teamBoard.status === "in"}
           teammates={teammates}
           viewed={viewed}
-          onView={setViewedKey}
+          onView={view}
           isWorkDayOver={isWorkDayOver}
           isValid={isDurationValid}
           completionTime={completionTime}
@@ -712,14 +730,17 @@ export default function Home() {
           <SetupCard
             syncStatus={attendanceSync.status}
             board={teamBoard}
-            onConnect={() => setIsSyncOpen(true)}
+            onConnect={() => {
+              countUse("attendance-sync");
+              setIsSyncOpen(true);
+            }}
             onAddTeam={openTeamBoard}
           />
           <TeamClocks
             board={teamBoard}
             teammates={teammates}
             viewedKey={viewed?.key ?? null}
-            onView={setViewedKey}
+            onView={view}
             onOpen={() => openTeamBoard()}
           />
         </DayView>
